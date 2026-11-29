@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
@@ -137,24 +138,10 @@ public final class TermsGate {
     if (StringUtils.isBlank(normalized)) {
       return false;
     }
-    return normalized.equals("y")
-        || normalized.equals("yes")
-        || normalized.equals("yeah")
-        || normalized.equals("yep")
-        || normalized.equals("sure")
-        || normalized.equals("ok")
-        || normalized.equals("okay")
-        || normalized.equals("agreed")
-        || normalized.equals("affirmative")
-        || normalized.contains("i agree")
-        || normalized.contains("i accept")
-        || normalized.contains("sounds good")
-        || normalized.startsWith("yes ")
-        || normalized.startsWith("yeah ")
-        || normalized.startsWith("yep ")
-        || normalized.startsWith("sure ")
-        || normalized.startsWith("ok ")
-        || normalized.startsWith("okay ");
+    return Strings.CS.equalsAny(
+            normalized, "y", "yes", "yeah", "yep", "sure", "ok", "okay", "agreed", "affirmative")
+        || Strings.CS.containsAny(normalized, "i agree", "i accept", "sounds good")
+        || Strings.CS.startsWithAny(normalized, "yes ", "yeah ", "yep ", "sure ", "ok ", "okay ");
   }
 
   private IncomingMessage messageToProcessAfterAccepted(
