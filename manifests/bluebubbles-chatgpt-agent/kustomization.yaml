@@ -10,10 +10,10 @@ transformers:
 images:
 - name: ghcr.io/omega-bred/bluebubbles-chatgpt-agent
   newName: ghcr.io/omega-bred/bluebubbles-chatgpt-agent
-  newTag: c3fb29beae650e1638d208faba7a01ecc0866af7-1057
+  newTag: 6833b81c36fc3b51b5edb7be294030f6e9b5ec35-1059
 - name: ghcr.io/omega-bred/bluebubbles-chatgpt-agent-lxmf-bridge
   newName: ghcr.io/omega-bred/bluebubbles-chatgpt-agent-lxmf-bridge
-  newTag: c3fb29beae650e1638d208faba7a01ecc0866af7-1057
+  newTag: 6833b81c36fc3b51b5edb7be294030f6e9b5ec35-1059
 - name: lxmf-free-tier-canary
   newName: ghcr.io/omega-bred/bluebubbles-chatgpt-agent-lxmf-bridge
-  newTag: c3fb29beae650e1638d208faba7a01ecc0866af7-1057
+  newTag: 6833b81c36fc3b51b5edb7be294030f6e9b5ec35-1059
