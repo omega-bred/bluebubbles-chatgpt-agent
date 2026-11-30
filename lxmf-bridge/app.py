@@ -16,7 +16,7 @@ import RNS
 from outbound_delivery import DeliveryConflict, OutboundDeliveries, OutboundRequest
 
 from lxmf_common import (
-    desired_lxmf_method,
+    build_lxmf_message,
     env,
     hex_bytes,
     load_or_create_identity,
@@ -136,18 +136,9 @@ def prepare_lxmf(destination_hash_hex, content, title=""):
     destination_identity = RNS.Identity.recall(destination_hash)
     if destination_identity is None:
         raise RuntimeError("destination identity not known")
-    destination = RNS.Destination(
-        destination_identity, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery"
+    return build_lxmf_message(
+        destination_identity, local_destination, content, title, OUTBOUND_METHOD
     )
-    lxm = LXMF.LXMessage(
-        destination,
-        local_destination,
-        content,
-        title or "",
-        desired_method=desired_lxmf_method(OUTBOUND_METHOD),
-        include_ticket=True,
-    )
-    return lxm
 
 
 def enqueue_lxmf(message):

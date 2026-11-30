@@ -68,3 +68,17 @@ def desired_lxmf_method(outbound_method):
     if outbound_method == "propagated":
         return LXMF.LXMessage.PROPAGATED
     return LXMF.LXMessage.DIRECT
+
+
+def build_lxmf_message(destination_identity, source_destination, content, title, outbound_method):
+    destination = RNS.Destination(
+        destination_identity, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery"
+    )
+    return LXMF.LXMessage(
+        destination,
+        source_destination,
+        content,
+        title or "",
+        desired_method=desired_lxmf_method(outbound_method),
+        include_ticket=True,
+    )
