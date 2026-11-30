@@ -41,8 +41,8 @@
       gradleFor =
         pkgs: jdk:
         (pkgs.gradle-packages.mkGradle {
-          version = "9.9.2";
-          hash = "sha256-lx/NcVDKS6BIUsCyyg0tCrlGjhSwNHPqsZUogJkUx2s=";
+          version = "9.9.3";
+          hash = "sha256-TyE1t0HycqzIjBaKUiAqCmP87uDNYe51PaeWlM0rHks=";
           defaultJava = jdk;
         }).wrapped.override
           {
