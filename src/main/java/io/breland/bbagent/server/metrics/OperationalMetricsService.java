@@ -173,14 +173,7 @@ public class OperationalMetricsService {
 
   public void recordBlueBubblesOperation(
       String operation, boolean success, @Nullable String failureType, Duration duration) {
-    Tags tags =
-        Tags.of(
-            "operation",
-            tagValue(operation, "unknown"),
-            "outcome",
-            outcome(success),
-            "failure_type",
-            failureTag(success, failureType));
+    Tags tags = operationTags(operation, success, failureType);
     recordDurationAndCount(
         "bbagent.bluebubbles.operation", "BlueBubbles API operation", duration, tags);
   }
@@ -375,15 +368,19 @@ public class OperationalMetricsService {
       boolean success,
       @Nullable String failureType,
       Duration duration) {
-    Tags tags =
-        Tags.of(
-            "operation",
-            tagValue(operation, "unknown"),
-            "outcome",
-            outcome(success),
-            "failure_type",
-            failureTag(success, failureType));
+    Tags tags = operationTags(operation, success, failureType);
     recordDurationAndCount("bbagent.memory." + metricComponent, description, duration, tags);
+  }
+
+  private static Tags operationTags(
+      String operation, boolean success, @Nullable String failureType) {
+    return Tags.of(
+        "operation",
+        tagValue(operation, "unknown"),
+        "outcome",
+        outcome(success),
+        "failure_type",
+        failureTag(success, failureType));
   }
 
   private void recordDurationAndCount(
