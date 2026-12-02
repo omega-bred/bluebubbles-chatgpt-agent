@@ -21,12 +21,13 @@ class SearchConvoHistoryAgentToolTest {
   private final ObjectMapper mapper = new ObjectMapper();
 
   @Test
-  void serializesLegacySenderAsAddressScalarOrNull() throws Exception {
+  void preservesHistoryFieldsAndNullableSender() throws Exception {
     when(wrapper.getObjectMapper()).thenReturn(mapper);
     when(wrapper.searchConversationHistory("iMessage;+;group", "Wordle", 20, 0))
         .thenReturn(
             List.of(
-                message("00000000-0000-0000-0000-000000000101", Map.of("address", "+15555550199")),
+                message("00000000-0000-0000-0000-000000000101", Map.of("address", "+15555550199"))
+                    .isFromMe(false),
                 message("00000000-0000-0000-0000-000000000102", null)));
     ToolContext context = mock(ToolContext.class);
     when(context.message()).thenReturn(incoming());
@@ -39,9 +40,16 @@ class SearchConvoHistoryAgentToolTest {
             .apply(context, mapper.readTree("{\"query\":\"Wordle\",\"limit\":20,\"offset\":0}"));
 
     JsonNode messages = mapper.readTree(output).get("messages");
+    assertThat(messages.get(0).fieldNames())
+        .toIterable()
+        .containsExactly("guid", "text", "dateCreated", "sender", "isFromMe", "attachments");
+    assertThat(messages.get(0).get("dateCreated").isIntegralNumber()).isTrue();
+    assertThat(messages.get(0).get("isFromMe").isBoolean()).isTrue();
+    assertThat(messages.get(0).get("isFromMe").asBoolean()).isFalse();
     assertThat(messages.get(0).get("sender").isTextual()).isTrue();
     assertThat(messages.get(0).get("sender").asText()).isEqualTo("+15555550199");
     assertThat(messages.get(1).get("sender").isNull()).isTrue();
+    assertThat(messages.get(1).get("isFromMe").isNull()).isTrue();
   }
 
   private static Message message(String guid, Object handle) {
