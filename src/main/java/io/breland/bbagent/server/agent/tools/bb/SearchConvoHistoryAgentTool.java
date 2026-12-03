@@ -2,6 +2,7 @@ package io.breland.bbagent.server.agent.tools.bb;
 
 import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.jsonSchema;
 
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import io.breland.bbagent.generated.bluebubblesclient.model.Message;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
@@ -11,9 +12,9 @@ import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import io.breland.bbagent.server.agent.transport.bb.BlueBubblesHandleAddress;
 import io.swagger.v3.oas.annotations.media.Schema;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.UUID;
+import org.springframework.lang.Nullable;
 
 public class SearchConvoHistoryAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "search_convo_history";
@@ -27,6 +28,17 @@ public class SearchConvoHistoryAgentTool implements ToolProvider {
           String query,
       @Schema(description = "Maximum number of messages to return.") Integer limit,
       @Schema(description = "Offset for pagination.") Integer offset) {}
+
+  private record SearchConversationHistoryResponse(List<HistoryMessage> messages) {}
+
+  @JsonPropertyOrder({"guid", "text", "dateCreated", "sender", "isFromMe", "attachments"})
+  private record HistoryMessage(
+      @Nullable UUID guid,
+      @Nullable String text,
+      @Nullable Long dateCreated,
+      @Nullable String sender,
+      @Nullable Boolean isFromMe,
+      List<IncomingAttachment> attachments) {}
 
   public SearchConvoHistoryAgentTool(BBHttpClientWrapper bbHttpClientWrapper) {
     this.bbHttpClientWrapper = bbHttpClientWrapper;
@@ -58,25 +70,23 @@ public class SearchConvoHistoryAgentTool implements ToolProvider {
           if (bbMessages == null) {
             return "not found";
           }
-          List<Map<String, Object>> messages = new java.util.ArrayList<>();
-          Map<String, Object> result = new LinkedHashMap<>();
-          bbMessages.forEach(
-              msg -> {
-                Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("guid", msg.getGuid());
-                entry.put("text", msg.getText());
-                entry.put("dateCreated", msg.getDateCreated());
-                entry.put("sender", BlueBubblesHandleAddress.from(msg.getHandle()));
-                entry.put("isFromMe", msg.getIsFromMe());
-                entry.put(
-                    "attachments",
-                    IncomingAttachment.fromHistory(msg.getAttachments(), context.getMapper()));
-                messages.add(entry);
-              });
-
-          result.put("messages", messages);
+          List<HistoryMessage> messages =
+              bbMessages.stream()
+                  .map(
+                      msg ->
+                          new HistoryMessage(
+                              msg.getGuid(),
+                              msg.getText(),
+                              msg.getDateCreated(),
+                              BlueBubblesHandleAddress.from(msg.getHandle()),
+                              msg.getIsFromMe(),
+                              IncomingAttachment.fromHistory(
+                                  msg.getAttachments(), context.getMapper())))
+                  .toList();
           return ToolJson.stringify(
-              bbHttpClientWrapper.getObjectMapper(), result, "failed to serialize messages");
+              bbHttpClientWrapper.getObjectMapper(),
+              new SearchConversationHistoryResponse(messages),
+              "failed to serialize messages");
         });
   }
 }
