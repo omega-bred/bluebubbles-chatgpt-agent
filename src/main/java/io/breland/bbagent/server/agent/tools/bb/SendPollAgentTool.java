@@ -1,6 +1,7 @@
 package io.breland.bbagent.server.agent.tools.bb;
 
-import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.jsonSchema;
+import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.functionParameters;
+import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.objectSchema;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -54,7 +55,7 @@ public class SendPollAgentTool implements ToolProvider {
     return new AgentTool(
         TOOL_NAME,
         "Create and send an iMessage poll in the current BlueChat conversation. Use this when the user asks to make, create, start, or send a poll.",
-        jsonSchema(parametersSchema()),
+        functionParameters(parametersSchema()),
         false,
         (context, args) -> {
           if (context.message() == null || !context.message().isBlueBubblesTransport()) {
@@ -123,23 +124,14 @@ public class SendPollAgentTool implements ToolProvider {
 
   private static Map<String, Object> parametersSchema() {
     Map<String, Object> pollOptionObject =
-        Map.of(
-            "type",
-            "object",
-            "properties",
+        objectSchema(
             Map.of(
                 "text",
                 Map.of("type", "string", "description", "Option text."),
                 "option_identifier",
                 Map.of("type", "string", "description", "Optional stable option identifier.")),
-            "required",
-            List.of("text"),
-            "additionalProperties",
-            false);
-    return Map.of(
-        "type",
-        "object",
-        "properties",
+            List.of("text"));
+    return objectSchema(
         Map.of(
             "title",
             Map.of("type", "string", "description", "Poll title/question."),
@@ -157,10 +149,7 @@ public class SendPollAgentTool implements ToolProvider {
                     List.of(
                         Map.of("type", "string", "description", "Option text."),
                         pollOptionObject)))),
-        "required",
-        List.of("title", "options"),
-        "additionalProperties",
-        false);
+        List.of("title", "options"));
   }
 
   private static List<BBHttpClientWrapper.PollSendOption> pollOptions(JsonNode optionsNode) {
