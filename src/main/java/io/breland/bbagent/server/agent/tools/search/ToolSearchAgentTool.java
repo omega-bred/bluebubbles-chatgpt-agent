@@ -1,6 +1,7 @@
 package io.breland.bbagent.server.agent.tools.search;
 
-import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.jsonSchema;
+import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.functionParameters;
+import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.objectSchema;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,11 +52,8 @@ public final class ToolSearchAgentTool implements ToolProvider {
         relevant tools. It returns tool names; those tools will be expanded into full definitions on
         the next model call so you can invoke them normally.
         """,
-        jsonSchema(
-            Map.of(
-                "type",
-                "object",
-                "properties",
+        functionParameters(
+            objectSchema(
                 Map.of(
                     "query",
                     Map.of(
@@ -79,10 +77,7 @@ public final class ToolSearchAgentTool implements ToolProvider {
                         "string",
                         "description",
                         "Optional category filter. Known categories: " + CATEGORIES + ".")),
-                "required",
-                List.of("query"),
-                "additionalProperties",
-                false)),
+                List.of("query"))),
         false,
         this::search);
   }
