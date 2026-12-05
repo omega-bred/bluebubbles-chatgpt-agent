@@ -1073,14 +1073,13 @@ public class BBHttpClientWrapper {
         }
 
         log.info(
-            "Attempting to send direct text message chatGuid={} confirmationChatGuid={} tempGuid={} attempt={}/{} timeout={} request={}",
+            "Attempting to send direct text message chatGuid={} confirmationChatGuid={} tempGuid={} attempt={}/{} timeout={}",
             request.getChatGuid(),
             confirmationChatGuid,
             request.getTempGuid(),
             attempt,
             maxAttempts,
-            apiTimeout,
-            request);
+            apiTimeout);
         submitDirectTextMessage(request, attempt, overallStartedNanos);
         DirectSendConfirmation confirmation =
             confirmDirectTextSend(
