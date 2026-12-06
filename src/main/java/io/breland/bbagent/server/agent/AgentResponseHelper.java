@@ -110,22 +110,20 @@ public final class AgentResponseHelper {
     if (text == null) {
       return "";
     }
-    String trimmed = text.trim();
-    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    String messageText = text.trim();
+    if (messageText.startsWith("{") && messageText.endsWith("}")) {
       try {
-        JsonNode node = objectMapper.readTree(trimmed);
+        JsonNode node = objectMapper.readTree(messageText);
         JsonNode messageNode = node.get("message");
         if (messageNode != null && messageNode.isTextual()) {
-          return AssistantMessageText.stripLeadingMessageGuid(
-                  stripTextFunctionCallLines(messageNode.asText()))
-              .trim();
+          messageText = messageNode.asText();
         }
       } catch (Exception ignored) {
-        return AssistantMessageText.stripLeadingMessageGuid(stripTextFunctionCallLines(trimmed))
-            .trim();
+        // Keep the original text when parsing fails.
       }
     }
-    return AssistantMessageText.stripLeadingMessageGuid(stripTextFunctionCallLines(trimmed)).trim();
+    return AssistantMessageText.stripLeadingMessageGuid(stripTextFunctionCallLines(messageText))
+        .trim();
   }
 
   public static String stripTextFunctionCallLines(String text) {
