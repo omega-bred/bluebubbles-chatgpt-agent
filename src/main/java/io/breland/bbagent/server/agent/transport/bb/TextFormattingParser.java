@@ -7,6 +7,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public final class TextFormattingParser {
 
@@ -16,6 +17,8 @@ public final class TextFormattingParser {
   private static final int STYLE_ITALIC = 1 << 1;
   private static final int STYLE_UNDERLINE = 1 << 2;
   private static final int STYLE_STRIKETHROUGH = 1 << 3;
+
+  private static final Pattern MARKDOWN_PUNCTUATION_ESCAPE = Pattern.compile("\\\\(\\p{Punct})");
 
   private static final List<Delimiter> DELIMITERS =
       List.of(
@@ -162,23 +165,7 @@ public final class TextFormattingParser {
   }
 
   private static String unescapeMarkdown(String value) {
-    StringBuilder unescaped = new StringBuilder(value.length());
-    for (int i = 0; i < value.length(); i++) {
-      char current = value.charAt(i);
-      if (current == '\\' && i + 1 < value.length() && isAsciiPunctuation(value.charAt(i + 1))) {
-        unescaped.append(value.charAt(++i));
-      } else {
-        unescaped.append(current);
-      }
-    }
-    return unescaped.toString();
-  }
-
-  private static boolean isAsciiPunctuation(char value) {
-    return (value >= '!' && value <= '/')
-        || (value >= ':' && value <= '@')
-        || (value >= '[' && value <= '`')
-        || (value >= '{' && value <= '~');
+    return MARKDOWN_PUNCTUATION_ESCAPE.matcher(value).replaceAll("$1");
   }
 
   private static boolean isEscaped(String input, int index) {
