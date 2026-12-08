@@ -5,6 +5,7 @@ import io.breland.bbagent.server.agent.persistence.account.AgentAccountRepositor
 import io.breland.bbagent.server.agent.profile.AgentSettingsStore;
 import io.breland.bbagent.server.agent.profile.AssistantResponsiveness;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,16 +13,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 @Slf4j
+@RequiredArgsConstructor
 public class PostgresAgentSettingsStore implements AgentSettingsStore {
   private final AssistantResponsivenessRepository responsivenessRepository;
   private final AgentAccountRepository accountRepository;
-
-  public PostgresAgentSettingsStore(
-      AssistantResponsivenessRepository responsivenessRepository,
-      AgentAccountRepository accountRepository) {
-    this.responsivenessRepository = responsivenessRepository;
-    this.accountRepository = accountRepository;
-  }
 
   @Override
   @Transactional(readOnly = true)

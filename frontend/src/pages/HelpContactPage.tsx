@@ -1,5 +1,6 @@
 import React from "react";
 import "cap-widget";
+import type { CapSolveEvent, CapWidget } from "cap-widget";
 
 import type { AuthState } from "../auth/useKeycloak";
 import { SiteNav } from "../components/SiteNav";
@@ -8,10 +9,10 @@ import { trackEvent } from "../services/analytics";
 
 type ContactStatus = "idle" | "loading" | "submitting" | "sent" | "failed";
 
-declare global {
+declare module "react" {
   namespace JSX {
     interface IntrinsicElements {
-      "cap-widget": React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement>, HTMLElement> & {
+      "cap-widget": React.DetailedHTMLProps<React.HTMLAttributes<CapWidget>, CapWidget> & {
         "data-cap-api-endpoint"?: string;
         required?: boolean;
       };
@@ -33,7 +34,7 @@ export function HelpContactPage({ auth }: { auth: AuthState }) {
     subject: "",
     message: "",
   });
-  const capRef = React.useRef<HTMLElement | null>(null);
+  const capRef = React.useRef<CapWidget | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -72,9 +73,8 @@ export function HelpContactPage({ auth }: { auth: AuthState }) {
     if (!widget) {
       return;
     }
-    const handleSolve = (event: Event) => {
-      const token = (event as CustomEvent<{ token?: string }>).detail?.token || "";
-      setCapToken(token);
+    const handleSolve = (event: CapSolveEvent) => {
+      setCapToken(event.detail?.token || "");
       trackEvent("web_contact_captcha_solved");
     };
     const handleError = () => {

@@ -9,4 +9,9 @@ public record RateLimitPolicy(
     String scopeKey,
     long limit,
     Instant windowStart,
-    Instant windowEnd) {}
+    Instant windowEnd) {
+  RateLimitStatus status(long used) {
+    return new RateLimitStatus(
+        limitKey, limitLabel, scopeType, scopeKey, used, limit, windowStart, windowEnd);
+  }
+}

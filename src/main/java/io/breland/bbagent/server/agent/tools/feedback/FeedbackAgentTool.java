@@ -10,7 +10,9 @@ import io.breland.bbagent.server.agent.tools.ToolJson;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.feedback.FeedbackService;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 public class FeedbackAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "record_feedback";
 
@@ -29,10 +31,6 @@ public class FeedbackAgentTool implements ToolProvider {
                   "Short category such as model, tool, bluebubbles, feature_request, bug, capability, or general.")
           @JsonProperty("category")
           String category) {}
-
-  public FeedbackAgentTool(FeedbackService feedbackService) {
-    this.feedbackService = feedbackService;
-  }
 
   @Override
   public AgentTool getTool() {

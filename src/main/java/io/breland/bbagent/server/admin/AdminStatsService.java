@@ -8,11 +8,11 @@ import io.breland.bbagent.generated.model.AdminModelStats;
 import io.breland.bbagent.generated.model.AdminSenderStats;
 import io.breland.bbagent.generated.model.AdminStatsBucket;
 import io.breland.bbagent.generated.model.AdminStatsPeriod;
+import io.breland.bbagent.generated.model.AdminStatsPeriod.BucketSizeEnum;
 import io.breland.bbagent.generated.model.AdminStatsResponse;
 import io.breland.bbagent.generated.model.AdminToolAccountTypeStats;
 import io.breland.bbagent.generated.model.AdminToolStats;
 import io.breland.bbagent.server.agent.IncomingMessage;
-import io.breland.bbagent.server.agent.account.AgentAccountResolver;
 import io.breland.bbagent.server.agent.canary.AgentCanaryService;
 import io.breland.bbagent.server.agent.model_picker.ModelAccessService;
 import io.breland.bbagent.server.analytics.UmamiAnalyticsService;
@@ -26,7 +26,6 @@ import io.breland.bbagent.server.metrics.OperationalMetricsService;
 import io.breland.bbagent.server.metrics.ToolMetricTotals;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -47,11 +46,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminStatsService implements AgentMetricsService {
   private static final String WORKFLOW_MODE = "CADENCE";
   private static final int TOP_SENDER_LIMIT = 10;
-  private static final int ACCOUNT_BUCKET_PREFIX_LENGTH = 12;
+  private static final Duration MAX_HOURLY_PERIOD = Duration.ofDays(2);
 
   private final AgentMetricsStore metricsStore;
   private final ModelAccessService modelAccessService;
-  private final @Nullable AgentAccountResolver accountResolver;
   private final @Nullable UmamiAnalyticsService umamiAnalyticsService;
   private final @Nullable OperationalMetricsService operationalMetricsService;
   private final @Nullable AgentCanaryService canaryService;
@@ -59,15 +57,12 @@ public class AdminStatsService implements AgentMetricsService {
   @Transactional
   @Override
   public void recordAcceptedMessage(IncomingMessage message) {
-    if (message == null) {
-      return;
-    }
-    if (isCanaryAccount(message)) {
+    if (message == null || isCanaryAccount(message)) {
       return;
     }
     MetricContext context = metricContext(message);
     Instant now = Instant.now();
-    metricsStore.saveMessageMetric(
+    AgentMessageMetric metric =
         new AgentMessageMetric(
             UUID.randomUUID().toString(),
             now,
@@ -75,23 +70,21 @@ public class AdminStatsService implements AgentMetricsService {
             StringUtils.trimToNull(message.messageGuid()),
             hashNullable(message.chatGuid()),
             context.userKeyHash(),
-            firstNonBlank(context.modelAccess().currentModelKey(), "unknown"),
-            firstNonBlank(
-                context.modelAccess().currentModelLabel(),
-                context.modelAccess().currentModelKey(),
-                "Unknown"),
-            firstNonBlank(context.modelAccess().responsesModel(), "unknown"),
-            context.modelAccess().premium(),
+            context.modelKey(),
+            context.modelLabel(),
+            context.responsesModel(),
+            context.premium(),
             WORKFLOW_MODE,
-            now));
+            now);
+    metricsStore.saveMessageMetric(metric);
     if (operationalMetricsService != null) {
       operationalMetricsService.recordAcceptedMessage(
           firstNonBlank(message.metricTransport(), "unknown"),
-          firstNonBlank(context.modelAccess().currentModelKey(), "unknown"),
-          context.modelAccess().premium(),
+          metric.modelKey(),
+          metric.premium(),
           WORKFLOW_MODE);
     }
-    recordAcceptedMessageAnalytics(message, context);
+    recordAcceptedMessageAnalytics(metric, message.isGroup());
   }
 
   @Transactional
@@ -106,8 +99,7 @@ public class AdminStatsService implements AgentMetricsService {
     }
     MetricContext context = metricContext(message);
     Instant now = Instant.now();
-    boolean premium = context.modelAccess().premium();
-    metricsStore.saveToolMetric(
+    AgentToolMetric metric =
         new AgentToolMetric(
             UUID.randomUUID().toString(),
             now,
@@ -120,25 +112,23 @@ public class AdminStatsService implements AgentMetricsService {
             event.success(),
             StringUtils.trimToNull(event.failureType()),
             Math.max(0L, event.durationMillis()),
-            firstNonBlank(context.modelAccess().currentModelKey(), "unknown"),
-            firstNonBlank(
-                context.modelAccess().currentModelLabel(),
-                context.modelAccess().currentModelKey(),
-                "Unknown"),
-            firstNonBlank(context.modelAccess().responsesModel(), "unknown"),
-            premium,
+            context.modelKey(),
+            context.modelLabel(),
+            context.responsesModel(),
+            context.premium(),
             WORKFLOW_MODE,
-            now));
+            now);
+    metricsStore.saveToolMetric(metric);
     if (operationalMetricsService != null) {
       operationalMetricsService.recordAgentToolInvocation(
           firstNonBlank(message.metricTransport(), "unknown"),
-          firstNonBlank(event.toolName(), "unknown"),
-          firstNonBlank(event.toolCategory(), "other"),
-          event.success(),
-          StringUtils.trimToNull(event.failureType()),
-          Duration.ofMillis(Math.max(0L, event.durationMillis())));
+          metric.toolName(),
+          metric.toolCategory(),
+          metric.success(),
+          metric.failureType(),
+          Duration.ofMillis(metric.durationMillis()));
     }
-    recordToolCallAnalytics(event, context);
+    recordToolCallAnalytics(metric);
   }
 
   @Transactional(readOnly = true)
@@ -149,22 +139,21 @@ public class AdminStatsService implements AgentMetricsService {
     long activeUsers = totals.activeUsers();
     ToolMetricTotals toolTotals = metricsStore.summarizeTools(from, to);
     long toolCallCount = toolTotals.toolCallCount();
-    BucketSize bucketSize = chooseBucketSize(from, to);
+    BucketSizeEnum bucketSize =
+        Duration.between(from, to).compareTo(MAX_HOURLY_PERIOD) <= 0
+            ? BucketSizeEnum.HOUR
+            : BucketSizeEnum.DAY;
     List<AgentMessageMetric> events = metricsStore.findMessageMetrics(from, to);
 
     return new AdminStatsResponse()
-        .period(
-            new AdminStatsPeriod()
-                .from(offset(from))
-                .to(offset(to))
-                .bucketSize(AdminStatsPeriod.BucketSizeEnum.fromValue(bucketSize.value)))
+        .period(new AdminStatsPeriod().from(offset(from)).to(offset(to)).bucketSize(bucketSize))
         .totalMessages(messageCount)
         .activeUsers(activeUsers)
-        .averageMessagesPerUser(activeUsers == 0 ? 0.0 : (double) messageCount / activeUsers)
+        .averageMessagesPerUser(ratio(messageCount, activeUsers))
         .totalToolCalls(toolCallCount)
         .successfulToolCalls(toolTotals.successfulToolCalls())
         .failedToolCalls(toolTotals.failedToolCalls())
-        .toolSuccessRate(successRate(toolTotals.successfulToolCalls(), toolCallCount))
+        .toolSuccessRate(ratio(toolTotals.successfulToolCalls(), toolCallCount))
         .models(modelStats(from, to, messageCount))
         .senders(senderStats(events, messageCount))
         .timeline(bucketStats(from, to, bucketSize, events))
@@ -172,44 +161,34 @@ public class AdminStatsService implements AgentMetricsService {
         .toolAccountTypes(toolAccountTypeStats(from, to, toolCallCount));
   }
 
-  private void recordAcceptedMessageAnalytics(IncomingMessage message, MetricContext context) {
-    if (umamiAnalyticsService == null) {
-      return;
-    }
+  private void recordAcceptedMessageAnalytics(AgentMessageMetric metric, boolean group) {
+    if (umamiAnalyticsService == null) return;
     Map<String, Object> data = new HashMap<>();
-    data.put("transport", firstNonBlank(message.transportOrDefault(), "unknown"));
-    data.put("is_group", message.isGroup());
-    data.put("workflow_mode", WORKFLOW_MODE);
-    data.put("model_key", firstNonBlank(context.modelAccess().currentModelKey(), "unknown"));
-    data.put(
-        "model_label",
-        firstNonBlank(
-            context.modelAccess().currentModelLabel(),
-            context.modelAccess().currentModelKey(),
-            "Unknown"));
-    data.put("responses_model", firstNonBlank(context.modelAccess().responsesModel(), "unknown"));
-    data.put("is_premium", context.modelAccess().premium());
+    data.put("transport", metric.transport());
+    data.put("is_group", group);
+    data.put("workflow_mode", metric.workflowMode());
+    data.put("model_key", metric.modelKey());
+    data.put("model_label", metric.modelLabel());
+    data.put("responses_model", metric.responsesModel());
+    data.put("is_premium", metric.premium());
     umamiAnalyticsService.track(
-        "agent_message_accepted", "/server/agent/message", context.userKeyHash(), data);
+        "agent_message_accepted", "/server/agent/message", metric.userKeyHash(), data);
   }
 
-  private void recordToolCallAnalytics(AgentToolMetricEvent event, MetricContext context) {
-    if (umamiAnalyticsService == null || event.message() == null) {
-      return;
-    }
-    IncomingMessage message = event.message();
+  private void recordToolCallAnalytics(AgentToolMetric metric) {
+    if (umamiAnalyticsService == null) return;
     Map<String, Object> data = new HashMap<>();
-    data.put("transport", firstNonBlank(message.transportOrDefault(), "unknown"));
-    data.put("workflow_mode", WORKFLOW_MODE);
-    data.put("tool_name", firstNonBlank(event.toolName(), "unknown"));
-    data.put("tool_category", firstNonBlank(event.toolCategory(), "other"));
-    data.put("success", event.success());
-    data.put("failure_type", StringUtils.trimToNull(event.failureType()));
-    data.put("duration_ms", Math.max(0L, event.durationMillis()));
-    data.put("model_key", firstNonBlank(context.modelAccess().currentModelKey(), "unknown"));
-    data.put("is_premium", context.modelAccess().premium());
+    data.put("transport", metric.transport());
+    data.put("workflow_mode", metric.workflowMode());
+    data.put("tool_name", metric.toolName());
+    data.put("tool_category", metric.toolCategory());
+    data.put("success", metric.success());
+    data.put("failure_type", metric.failureType());
+    data.put("duration_ms", metric.durationMillis());
+    data.put("model_key", metric.modelKey());
+    data.put("is_premium", metric.premium());
     umamiAnalyticsService.track(
-        "agent_tool_call", "/server/agent/tool", context.userKeyHash(), data);
+        "agent_tool_call", "/server/agent/tool", metric.userKeyHash(), data);
   }
 
   private List<AdminModelStats> modelStats(Instant from, Instant to, long totalMessages) {
@@ -223,8 +202,7 @@ public class AdminStatsService implements AgentMetricsService {
                     .isPremium(row.premium())
                     .messageCount(row.messageCount())
                     .activeUsers(row.activeUsers())
-                    .percentage(
-                        totalMessages == 0 ? 0.0 : (double) row.messageCount() / totalMessages))
+                    .percentage(ratio(row.messageCount(), totalMessages)))
         .toList();
   }
 
@@ -252,11 +230,10 @@ public class AdminStatsService implements AgentMetricsService {
                     .successfulCalls(row.successfulCalls())
                     .failedCalls(row.failedCalls())
                     .activeUsers(row.activeUsers())
-                    .successRate(successRate(row.successfulCalls(), row.callCount()))
+                    .successRate(ratio(row.successfulCalls(), row.callCount()))
                     .averageDurationMs(row.averageDurationMs())
                     .lastUsedAt(offset(row.lastUsedAt()))
-                    .percentage(
-                        totalToolCalls == 0 ? 0.0 : (double) row.callCount() / totalToolCalls))
+                    .percentage(ratio(row.callCount(), totalToolCalls)))
         .toList();
   }
 
@@ -271,9 +248,8 @@ public class AdminStatsService implements AgentMetricsService {
                     .successfulCalls(row.successfulCalls())
                     .failedCalls(row.failedCalls())
                     .activeUsers(row.activeUsers())
-                    .successRate(successRate(row.successfulCalls(), row.callCount()))
-                    .percentage(
-                        totalToolCalls == 0 ? 0.0 : (double) row.callCount() / totalToolCalls))
+                    .successRate(ratio(row.successfulCalls(), row.callCount()))
+                    .percentage(ratio(row.callCount(), totalToolCalls)))
         .toList();
   }
 
@@ -296,17 +272,19 @@ public class AdminStatsService implements AgentMetricsService {
   }
 
   private List<AdminStatsBucket> bucketStats(
-      Instant from, Instant to, BucketSize bucketSize, List<AgentMessageMetric> events) {
+      Instant from, Instant to, BucketSizeEnum bucketSize, List<AgentMessageMetric> events) {
+    ChronoUnit unit = bucketSize == BucketSizeEnum.HOUR ? ChronoUnit.HOURS : ChronoUnit.DAYS;
     TreeMap<Instant, MutableBucket> buckets = new TreeMap<>();
-    Instant cursor = bucketStart(from, bucketSize);
+    Instant cursor = from.truncatedTo(unit);
     while (cursor.isBefore(to)) {
-      buckets.put(cursor, new MutableBucket(cursor, bucketEnd(cursor, bucketSize)));
-      cursor = bucketEnd(cursor, bucketSize);
+      Instant end = cursor.plus(1, unit);
+      buckets.put(cursor, new MutableBucket(cursor, end));
+      cursor = end;
     }
     for (AgentMessageMetric event : events) {
-      Instant start = bucketStart(event.occurredAt(), bucketSize);
+      Instant start = event.occurredAt().truncatedTo(unit);
       MutableBucket bucket =
-          buckets.computeIfAbsent(start, key -> new MutableBucket(key, bucketEnd(key, bucketSize)));
+          buckets.computeIfAbsent(start, key -> new MutableBucket(key, key.plus(1, unit)));
       bucket.messageCount++;
       bucket.users.add(event.userKeyHash());
       BucketModelKey modelKey = new BucketModelKey(event.modelKey(), event.modelLabel());
@@ -315,52 +293,29 @@ public class AdminStatsService implements AgentMetricsService {
     return buckets.values().stream().map(MutableBucket::toResponse).toList();
   }
 
-  private BucketSize chooseBucketSize(Instant from, Instant to) {
-    Duration duration = Duration.between(from, to);
-    return duration.compareTo(Duration.ofHours(48)) <= 0 ? BucketSize.HOUR : BucketSize.DAY;
-  }
-
-  private Instant bucketStart(Instant instant, BucketSize bucketSize) {
-    if (bucketSize == BucketSize.HOUR) {
-      return instant.truncatedTo(ChronoUnit.HOURS);
-    }
-    return instant.atOffset(ZoneOffset.UTC).toLocalDate().atStartOfDay().toInstant(ZoneOffset.UTC);
-  }
-
-  private Instant bucketEnd(Instant start, BucketSize bucketSize) {
-    return bucketSize == BucketSize.HOUR
-        ? start.plus(1, ChronoUnit.HOURS)
-        : start.plus(1, ChronoUnit.DAYS);
-  }
-
   private String hashNullable(String value) {
     String trimmed = StringUtils.trimToNull(value);
-    return trimmed == null ? null : hash(trimmed);
+    return trimmed == null ? null : DigestUtils.sha256Hex(trimmed);
   }
 
-  private String hash(String value) {
-    return DigestUtils.sha256Hex(value);
-  }
-
-  private double successRate(long successfulCalls, long totalCalls) {
-    return totalCalls == 0 ? 0.0 : (double) successfulCalls / totalCalls;
+  private static double ratio(long count, long total) {
+    return total == 0 ? 0.0 : (double) count / total;
   }
 
   private MetricContext metricContext(IncomingMessage message) {
-    ModelAccessService.ModelAccess modelAccess = modelAccessService.resolve(message);
+    var access = modelAccessService.resolve(message);
     String userKey =
-        accountResolver == null
-            ? null
-            : accountResolver
-                .resolveOrCreate(message)
-                .map(resolved -> resolved.account().getAccountId())
-                .orElse(null);
-    userKey = firstNonBlank(userKey, message.sender(), message.chatGuid(), "unknown");
-    return new MetricContext(hash(userKey), modelAccess);
+        firstNonBlank(access.accountId(), message.sender(), message.chatGuid(), "unknown");
+    return new MetricContext(
+        DigestUtils.sha256Hex(userKey),
+        firstNonBlank(access.currentModelKey(), "unknown"),
+        firstNonBlank(access.currentModelLabel(), access.currentModelKey(), "Unknown"),
+        firstNonBlank(access.responsesModel(), "unknown"),
+        access.premium());
   }
 
   private boolean isCanaryAccount(IncomingMessage message) {
-    if (canaryService == null || message == null) {
+    if (canaryService == null) {
       return false;
     }
     try {
@@ -370,20 +325,14 @@ public class AdminStatsService implements AgentMetricsService {
     }
   }
 
-  private enum BucketSize {
-    HOUR("hour"),
-    DAY("day");
-
-    private final String value;
-
-    BucketSize(String value) {
-      this.value = value;
-    }
-  }
-
   private record BucketModelKey(String modelKey, String modelLabel) {}
 
-  private record MetricContext(String userKeyHash, ModelAccessService.ModelAccess modelAccess) {}
+  private record MetricContext(
+      String userKeyHash,
+      String modelKey,
+      String modelLabel,
+      String responsesModel,
+      boolean premium) {}
 
   private static class MutableSenderStats {
     private final String accountKeyHash;
@@ -415,18 +364,11 @@ public class AdminStatsService implements AgentMetricsService {
     private AdminSenderStats toResponse(long totalMessages) {
       return new AdminSenderStats()
           .accountKeyHash(accountKeyHash)
-          .accountBucket(accountBucket(accountKeyHash))
+          .accountBucket(AccountBuckets.fromHash(accountKeyHash))
           .messageCount(messageCount)
-          .percentage(totalMessages == 0 ? 0.0 : (double) messageCount / totalMessages)
+          .percentage(ratio(messageCount, totalMessages))
           .lastSeenAt(offset(lastSeenAt))
           .models(modelCountStats(modelCounts));
-    }
-
-    private String accountBucket(String accountKeyHash) {
-      if (accountKeyHash == null || accountKeyHash.isBlank()) {
-        return "unknown";
-      }
-      return StringUtils.truncate(accountKeyHash, ACCOUNT_BUCKET_PREFIX_LENGTH);
     }
   }
 

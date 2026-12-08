@@ -12,8 +12,10 @@ import io.breland.bbagent.server.agent.tools.ToolJson;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.website.WebsiteAccountService;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 
+@RequiredArgsConstructor
 public class GetWebsiteAccountLinkStatusAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "get_website_account_link_status";
 
@@ -38,10 +40,6 @@ public class GetWebsiteAccountLinkStatusAgentTool implements ToolProvider {
                       + " current incoming message transport.")
           @JsonProperty("transport")
           String transport) {}
-
-  public GetWebsiteAccountLinkStatusAgentTool(WebsiteAccountService accountService) {
-    this.accountService = accountService;
-  }
 
   @Override
   public AgentTool getTool() {

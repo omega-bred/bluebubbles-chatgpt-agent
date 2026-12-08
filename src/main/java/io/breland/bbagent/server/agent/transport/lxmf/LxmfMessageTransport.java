@@ -4,17 +4,15 @@ import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.transport.MessageTransport;
 import io.breland.bbagent.server.agent.transport.OutgoingTextMessage;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnBean(LxmfBridgeClient.class)
+@RequiredArgsConstructor
 public class LxmfMessageTransport implements MessageTransport {
   private final LxmfBridgeClient lxmfBridgeClient;
-
-  public LxmfMessageTransport(LxmfBridgeClient lxmfBridgeClient) {
-    this.lxmfBridgeClient = lxmfBridgeClient;
-  }
 
   @Override
   public String id() {

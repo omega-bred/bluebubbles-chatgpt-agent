@@ -6,17 +6,22 @@ import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.converter.ResolvedSchema;
 import io.swagger.v3.core.util.Json;
 import io.swagger.v3.core.util.ObjectMapperFactory;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import tools.jackson.core.type.TypeReference;
 
-public class JsonSchemaUtilities {
+public final class JsonSchemaUtilities {
+  private JsonSchemaUtilities() {}
+
   static {
     // Tool request objects deserialize with Jackson 2; keep Swagger's schema defaults aligned.
     ObjectMapperFactory.setJackson2Compatibility(true);
   }
+
+  public static final FunctionTool.Parameters NO_ARGUMENTS =
+      functionParameters(
+          Map.of("type", "object", "properties", Map.of(), "additionalProperties", false));
 
   public static FunctionTool.Parameters jsonSchema(Map<String, Object> schema) {
     Map<String, Object> normalized = new LinkedHashMap<>(schema);
@@ -24,11 +29,7 @@ public class JsonSchemaUtilities {
     if (!normalized.containsKey("required")) {
       Object propertiesObj = normalized.get("properties");
       if (propertiesObj instanceof Map<?, ?> propertiesMap) {
-        List<String> required = new ArrayList<>();
-        for (Object key : propertiesMap.keySet()) {
-          required.add(String.valueOf(key));
-        }
-        normalized.put("required", required);
+        normalized.put("required", propertiesMap.keySet().stream().map(String::valueOf).toList());
       }
     }
     return functionParameters(normalized);
@@ -59,9 +60,7 @@ public class JsonSchemaUtilities {
 
   public static FunctionTool.Parameters functionParameters(Map<String, Object> schema) {
     FunctionTool.Parameters.Builder builder = FunctionTool.Parameters.builder();
-    for (Map.Entry<String, Object> entry : schema.entrySet()) {
-      builder.putAdditionalProperty(entry.getKey(), JsonValue.from(entry.getValue()));
-    }
+    schema.forEach((key, value) -> builder.putAdditionalProperty(key, JsonValue.from(value)));
     return builder.build();
   }
 }

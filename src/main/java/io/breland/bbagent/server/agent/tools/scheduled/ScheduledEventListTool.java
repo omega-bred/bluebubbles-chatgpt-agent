@@ -1,10 +1,15 @@
 package io.breland.bbagent.server.agent.tools.scheduled;
 
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.cadence.CadenceWorkflowLauncher;
+import io.breland.bbagent.server.agent.cadence.CadenceWorkflowLauncher.ScheduledWorkflowSummary;
 import io.breland.bbagent.server.agent.tools.AgentTool;
 import io.breland.bbagent.server.agent.tools.JsonSchemaUtilities;
 import io.breland.bbagent.server.agent.tools.ToolJson;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,16 +28,15 @@ public class ScheduledEventListTool implements ToolProvider {
     return new AgentTool(
         TOOL_NAME,
         "List scheduled events for the current conversation.",
-        JsonSchemaUtilities.functionParameters(
-            Map.of("type", "object", "properties", Map.of(), "additionalProperties", false)),
+        JsonSchemaUtilities.NO_ARGUMENTS,
         false,
         (context, args) -> {
-          String chatGuid = context.message() == null ? null : context.message().chatGuid();
-          if (chatGuid == null || chatGuid.isBlank()) {
+          String chatGuid = IncomingMessage.chatGuidOrNull(context.message());
+          if (chatGuid == null) {
             return "missing chat";
           }
           String prefix = ScheduledEventTool.buildWorkflowIdPrefix(chatGuid);
-          List<CadenceWorkflowLauncher.ScheduledWorkflowSummary> summaries =
+          List<ScheduledWorkflowSummary> summaries =
               cadenceWorkflowLauncher.listScheduledWorkflows(prefix);
           return ToolJson.stringify(
               context.getMapper(),
@@ -41,35 +45,36 @@ public class ScheduledEventListTool implements ToolProvider {
         });
   }
 
-  private static List<Map<String, Object>> sanitizeSummaries(
-      String chatGuid, List<CadenceWorkflowLauncher.ScheduledWorkflowSummary> summaries) {
-    if (summaries == null || summaries.isEmpty()) {
-      return List.of();
-    }
-    return summaries.stream()
-        .map(summary -> sanitizeSummary(chatGuid, summary))
-        .filter(Objects::nonNull)
-        .toList();
-  }
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  private record ScheduledEvent(
+      String scheduledEventId,
+      String runId,
+      String workflowType,
+      String status,
+      Long startTimeMillis,
+      Long executionTimeMillis,
+      Map<String, Object> memo) {}
 
-  private static Map<String, Object> sanitizeSummary(
-      String chatGuid, CadenceWorkflowLauncher.ScheduledWorkflowSummary summary) {
-    if (summary == null) {
-      return null;
+  private static List<ScheduledEvent> sanitizeSummaries(
+      String chatGuid, List<ScheduledWorkflowSummary> summaries) {
+    if (summaries == null) return List.of();
+    var events = new ArrayList<ScheduledEvent>();
+    for (var summary : summaries) {
+      if (summary == null) continue;
+      String id = ScheduledEventTool.scheduledEventId(chatGuid, summary.workflowId());
+      if (id != null) {
+        events.add(
+            new ScheduledEvent(
+                id,
+                summary.runId(),
+                summary.workflowType(),
+                summary.status(),
+                summary.startTimeMillis(),
+                summary.executionTimeMillis(),
+                sanitizeMemo(summary.memo())));
+      }
     }
-    String scheduledEventId = ScheduledEventTool.scheduledEventId(chatGuid, summary.workflowId());
-    if (scheduledEventId == null) {
-      return null;
-    }
-    Map<String, Object> sanitized = new LinkedHashMap<>();
-    sanitized.put("scheduled_event_id", scheduledEventId);
-    sanitized.put("run_id", summary.runId());
-    sanitized.put("workflow_type", summary.workflowType());
-    sanitized.put("status", summary.status());
-    sanitized.put("start_time_millis", summary.startTimeMillis());
-    sanitized.put("execution_time_millis", summary.executionTimeMillis());
-    sanitized.put("memo", sanitizeMemo(summary.memo()));
-    return sanitized;
+    return events;
   }
 
   private static Map<String, Object> sanitizeMemo(Map<String, Object> memo) {

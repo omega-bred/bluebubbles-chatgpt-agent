@@ -29,7 +29,10 @@ class HindsightClientTest {
           String response =
               path.endsWith("recall")
                   ? """
-          {"results":[
+          {"extra":true,"results":[
+            null, 123,
+            {"document_id":"null-hash","text":"private","type":"world","metadata":{"content_hash":null}},
+            {"document_id":null,"text":"private","type":"experience","metadata":{"content_hash":"hash"}},
             {"document_id":"doc","text":"Likes tea","type":"world","metadata":{"content_hash":"hash"}},
             {"document_id":"doc","text":"inference","type":"observation","metadata":{"content_hash":"hash"}},
             {"text":"no source","type":"world"}]}
@@ -61,12 +64,26 @@ class HindsightClientTest {
       assertThat(client.recall("bank", "tea"))
           .containsExactly(new HindsightClient.RecalledMemory("doc", "Likes tea", "hash"));
       assertThat(client.deleteDocument("bank", "doc")).isTrue();
-      assertThat(mapper.readTree(bodies.get(1)).path("operation_id").asText()).isEqualTo(operation);
-      assertThat(mapper.readTree(bodies.get(1)).at("/items/0/document_id").asText())
-          .isEqualTo("doc");
-      assertThat(mapper.readTree(bodies.get(1)).path("async").asBoolean()).isTrue();
-      assertThat(mapper.readTree(bodies.get(3)).path("types").toString())
-          .isEqualTo("[\"world\",\"experience\"]");
+      var configuration = mapper.readTree(bodies.getFirst());
+      assertThat(configuration.path("retain_mission").asText())
+          .contains("shared group context")
+          .isEqualTo(configuration.path("observations_mission").asText());
+      assertThat(configuration.path("retain_extraction_mode").asText()).isEqualTo("concise");
+      assertThat(mapper.readTree(bodies.get(1)))
+          .isEqualTo(
+              mapper.readTree(
+                  """
+          {"operation_id":"%s","async":true,"items":[{"document_id":"doc","content":"Likes tea",
+            "timestamp":"1970-01-01T00:00:00Z","update_mode":"replace",
+            "metadata":{"source":"bluechat","content_hash":"hash"}}]}
+          """
+                      .formatted(operation)));
+      assertThat(mapper.readTree(bodies.get(3)))
+          .isEqualTo(
+              mapper.readTree(
+                  """
+          {"query":"tea","types":["world","experience"],"budget":"mid","max_tokens":4096}
+          """));
       assertThat(methods)
           .contains(
               "DELETE /v1/default/banks/bank/documents/doc",

@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.model_picker.ModelAccessService;
 import io.breland.bbagent.server.agent.tools.ToolContext;
-import java.time.Instant;
+import io.breland.bbagent.server.agent.tools.ToolContextFixture;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -22,7 +22,7 @@ class SetPreferredModelAgentToolTest {
 
   @Test
   void switchesPremiumModel() throws Exception {
-    IncomingMessage message = message();
+    IncomingMessage message = ToolContextFixture.message("iMessage;+;chat-1", "use gemini");
     ModelAccessService.ModelAccess access =
         new ModelAccessService.ModelAccess(
             "account-1",
@@ -46,7 +46,7 @@ class SetPreferredModelAgentToolTest {
 
   @Test
   void reportsPremiumRequirement() throws Exception {
-    IncomingMessage message = message();
+    IncomingMessage message = ToolContextFixture.message("iMessage;+;chat-1", "use gemini");
     when(modelAccessService.updatePreferences(message, "claude"))
         .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "premium required"));
 
@@ -57,24 +57,6 @@ class SetPreferredModelAgentToolTest {
   }
 
   private ToolContext context(IncomingMessage message) {
-    ToolContext context = mock(ToolContext.class);
-    when(context.message()).thenReturn(message);
-    when(context.getMapper()).thenReturn(mapper);
-    return context;
-  }
-
-  private IncomingMessage message() {
-    return new IncomingMessage(
-        "iMessage;+;chat-1",
-        "msg-1",
-        null,
-        "use gemini",
-        false,
-        "iMessage",
-        "Alice",
-        false,
-        Instant.now(),
-        List.of(),
-        false);
+    return ToolContextFixture.with(message).objectMapper(mapper).build();
   }
 }

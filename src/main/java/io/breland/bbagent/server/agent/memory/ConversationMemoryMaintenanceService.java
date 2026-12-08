@@ -28,7 +28,7 @@ public class ConversationMemoryMaintenanceService {
       @Nullable Clock clock,
       @Value("${bbagent.memory.group.raw-retention:P30D}") Duration rawRetention,
       @Value("${bbagent.memory.group.segment-retention:P90D}") Duration segmentRetention,
-      @Value("${bbagent.memory.group.enabled:false}") boolean globallyEnabled) {
+      @Value(ConversationMemorySettingsService.GROUP_MEMORY_ENABLED) boolean globallyEnabled) {
     this.store = store;
     this.metrics = metrics;
     this.clock = clock == null ? Clock.systemUTC() : clock;

@@ -2,6 +2,7 @@ import queue
 import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 _storage = tempfile.TemporaryDirectory(prefix="canary-unit-test-")
@@ -9,10 +10,40 @@ with patch.dict("os.environ", {"CANARY_STORAGE_DIR": _storage.name}), patch.dict
     "sys.modules", {"LXMF": Mock(), "RNS": Mock()}
 ):
     import canary
+    import lxmf_common
 
 
 def tearDownModule():
     _storage.cleanup()
+
+
+class LxmfConfigTest(unittest.TestCase):
+    def test_startup_preserves_existing_identity_and_config(self):
+        with tempfile.TemporaryDirectory() as base, patch.dict(
+            "os.environ",
+            {"LXMF_STORAGE_DIR": f"{base}/messages", "LXMF_STAMP_COST": "12"},
+            clear=True,
+        ):
+            config = lxmf_common.LxmfConfig(base)
+            config.prepare_storage()
+            config_file = Path(base, "reticulum", "config")
+            self.assertIn("target_port = 4242", config_file.read_text())
+            config_file.write_text("custom config")
+            identity = Path(base, "messages", "identity")
+            identity.touch()
+            config.prepare_storage()
+            self.assertEqual(config_file.read_text(), "custom config")
+
+            with patch.object(lxmf_common.RNS, "Identity") as identities, patch.object(
+                lxmf_common.LXMF, "LXMRouter"
+            ) as routers:
+                router, destination = config.start_router("Test")
+                routers.assert_called_once_with(storagepath=str(identity.parent))
+                identities.from_file.assert_called_once_with(str(identity))
+                router.register_delivery_identity.assert_called_once_with(
+                    identities.from_file.return_value, display_name="Test", stamp_cost=12
+                )
+                self.assertIs(destination, router.register_delivery_identity.return_value)
 
 
 class AgreementModeTest(unittest.TestCase):

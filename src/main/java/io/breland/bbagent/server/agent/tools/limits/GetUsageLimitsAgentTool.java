@@ -12,7 +12,9 @@ import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.ratelimit.MessageResponseRateLimitService;
 import io.breland.bbagent.server.ratelimit.RateLimitStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 public class GetUsageLimitsAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "get_usage_limits";
 
@@ -23,10 +25,6 @@ public class GetUsageLimitsAgentTool implements ToolProvider {
       @Schema(description = "Optional limit key to inspect. Defaults to message responses.")
           @JsonProperty("limit_key")
           String limitKey) {}
-
-  public GetUsageLimitsAgentTool(MessageResponseRateLimitService messageResponseRateLimitService) {
-    this.messageResponseRateLimitService = messageResponseRateLimitService;
-  }
 
   @Override
   public AgentTool getTool() {

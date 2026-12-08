@@ -3,6 +3,7 @@ package io.breland.bbagent.server.controllers;
 import io.breland.bbagent.generated.model.NativeAppSessionCreateRequest;
 import io.breland.bbagent.generated.model.NativeAppSessionResponse;
 import io.breland.bbagent.server.nativeapp.NativeAppSessionService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -16,12 +17,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("${openapi.blueBubblesChatGPTAgentOpenAPISpec.base-path:}")
+@RequiredArgsConstructor
 public class NativeAppController {
   private final NativeAppSessionService sessionService;
-
-  public NativeAppController(NativeAppSessionService sessionService) {
-    this.sessionService = sessionService;
-  }
 
   @PostMapping(
       path = "/api/v1/nativeApp/createSession.nativeAppSessions",

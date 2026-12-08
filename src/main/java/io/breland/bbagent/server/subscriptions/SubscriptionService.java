@@ -17,6 +17,7 @@ import io.breland.bbagent.generated.model.SubscriptionPortalResponse;
 import io.breland.bbagent.generated.model.SubscriptionProviderWebhookResponse;
 import io.breland.bbagent.generated.model.SubscriptionStoreKitTransactionRequest;
 import io.breland.bbagent.generated.model.SubscriptionSummaryResponse;
+import io.breland.bbagent.server.admin.AccountBuckets;
 import io.breland.bbagent.server.agent.account.AgentAccountIdentifiers;
 import io.breland.bbagent.server.agent.account.AgentAccountResolver;
 import io.breland.bbagent.server.agent.persistence.account.AgentAccountEntity;
@@ -41,7 +42,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -1149,7 +1149,7 @@ public class SubscriptionService {
     if (StringUtils.isBlank(accountId)) {
       return null;
     }
-    return StringUtils.truncate(DigestUtils.sha256Hex(accountId), 12);
+    return AccountBuckets.fromId(accountId);
   }
 
   private record ProcessedWebhook(

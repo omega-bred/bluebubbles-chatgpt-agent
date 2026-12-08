@@ -6,16 +6,12 @@ import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.test.util.ReflectionTestUtils;
 
 class SendGiphyAgentToolTest {
   @ParameterizedTest
   @MethodSource("indexOutputs")
   void parsesOnlyTheFirstSignedDecimalInteger(String output, Integer expected) {
-    Integer actual =
-        ReflectionTestUtils.invokeMethod(SendGiphyAgentTool.class, "parseIndex", (Object) output);
-
-    assertThat(actual).isEqualTo(expected);
+    assertThat(SendGiphyAgentTool.parseIndex(output)).isEqualTo(expected);
   }
 
   private static Stream<Arguments> indexOutputs() {

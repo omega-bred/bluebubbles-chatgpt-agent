@@ -64,7 +64,7 @@ public class ConversationDigestService {
       ConversationQuestionAnsweringService questionAnsweringService,
       @Nullable Clock clock,
       @Nullable OperationalMetricsService metrics,
-      @Value("${bbagent.memory.group.enabled:false}") boolean globallyEnabled) {
+      @Value(ConversationMemorySettingsService.GROUP_MEMORY_ENABLED) boolean globallyEnabled) {
     this(
         store,
         objectMapper,

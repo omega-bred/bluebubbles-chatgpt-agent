@@ -13,6 +13,7 @@ import io.breland.bbagent.server.agent.persistence.ratelimit.AppRateLimitUsageRe
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -100,6 +101,9 @@ class MessageResponseRateLimitServiceTest {
     assertEquals(201L, usage.getUsed());
     assertEquals(5000L, usage.getLimit());
     assertEquals(4799L, usage.getRemaining());
+    assertEquals(
+        DigestUtils.sha256Hex(account.getAccountId()).substring(0, 12), usage.getAccountBucket());
+    assertEquals(201.0 / 5000, usage.getPercentage());
   }
 
   @Test
@@ -115,6 +119,18 @@ class MessageResponseRateLimitServiceTest {
     assertEquals(1, response.getUsages().size());
     assertEquals(2L, response.getUsages().get(0).getUsed());
     assertEquals(200L, response.getUsages().get(0).getLimit());
+  }
+
+  @Test
+  void listsUnlinkedUsageAsStandardAndKeepsMissingIdentitiesUntracked() {
+    usageRepository.deleteAll();
+    assertTrue(service.tryConsumeForAccountId("missing-account").allowed());
+    var usage = service.adminUsage(null, 10).getUsages().getFirst();
+    assertFalse(usage.getIsPremium());
+    assertEquals(199L, usage.getRemaining());
+    assertEquals(0L, service.websiteUsageForAccountId(null).getUsed());
+    assertEquals(200L, service.websiteUsageForAccountId(" ").getLimit());
+    assertEquals(1L, usageRepository.count());
   }
 
   private void assertMonthlyWindow(RateLimitStatus status) {

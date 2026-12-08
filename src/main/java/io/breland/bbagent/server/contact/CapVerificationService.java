@@ -1,6 +1,7 @@
 package io.breland.bbagent.server.contact;
 
 import java.time.Duration;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.MediaType;
@@ -10,14 +11,10 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class CapVerificationService {
   private final ContactProperties properties;
   private final WebClient.Builder webClientBuilder;
-
-  public CapVerificationService(ContactProperties properties, WebClient.Builder webClientBuilder) {
-    this.properties = properties;
-    this.webClientBuilder = webClientBuilder;
-  }
 
   public boolean isConfigured() {
     return StringUtils.isNoneBlank(

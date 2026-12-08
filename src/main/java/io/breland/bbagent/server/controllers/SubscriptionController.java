@@ -8,6 +8,7 @@ import io.breland.bbagent.generated.model.SubscriptionProviderWebhookResponse;
 import io.breland.bbagent.generated.model.SubscriptionStoreKitTransactionRequest;
 import io.breland.bbagent.generated.model.SubscriptionSummaryResponse;
 import io.breland.bbagent.server.subscriptions.SubscriptionService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -24,12 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("${openapi.blueBubblesChatGPTAgentOpenAPISpec.base-path:}")
+@RequiredArgsConstructor
 public class SubscriptionController {
   private final SubscriptionService subscriptionService;
-
-  public SubscriptionController(SubscriptionService subscriptionService) {
-    this.subscriptionService = subscriptionService;
-  }
 
   @GetMapping(
       path = "/api/v1/subscription/list.subscriptionPlans",

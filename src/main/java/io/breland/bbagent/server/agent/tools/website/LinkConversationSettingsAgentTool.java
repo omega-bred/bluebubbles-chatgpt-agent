@@ -10,7 +10,9 @@ import io.breland.bbagent.server.agent.tools.ToolJson;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.website.WebsiteAccountService;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 public class LinkConversationSettingsAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "link_conversation_settings";
 
@@ -22,10 +24,6 @@ public class LinkConversationSettingsAgentTool implements ToolProvider {
       @Schema(description = "Short reason the user wants conversation settings.")
           @JsonProperty("purpose")
           String purpose) {}
-
-  public LinkConversationSettingsAgentTool(WebsiteAccountService accountService) {
-    this.accountService = accountService;
-  }
 
   @Override
   public AgentTool getTool() {

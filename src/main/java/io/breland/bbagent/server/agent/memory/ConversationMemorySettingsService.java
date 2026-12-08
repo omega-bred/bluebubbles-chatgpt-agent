@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class ConversationMemorySettingsService {
+  static final String GROUP_MEMORY_ENABLED = "${bbagent.memory.group.enabled:false}";
   private static final String ENABLE_NOTICE =
       "Group memory is now on. I’ll remember new collective decisions from this point forward. "
           + "Earlier messages won’t be collected.";
@@ -33,7 +34,7 @@ public class ConversationMemorySettingsService {
       ConversationMemoryStore store,
       BBHttpClientWrapper bbHttpClientWrapper,
       @Nullable Clock clock,
-      @Value("${bbagent.memory.group.enabled:false}") boolean globallyEnabled) {
+      @Value(GROUP_MEMORY_ENABLED) boolean globallyEnabled) {
     this.store = store;
     this.bbHttpClientWrapper = bbHttpClientWrapper;
     this.clock = clock == null ? Clock.systemUTC() : clock;

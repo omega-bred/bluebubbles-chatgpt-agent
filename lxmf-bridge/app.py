@@ -6,24 +6,21 @@ import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-import LXMF
 import RNS
 
-from outbound_delivery import DeliveryConflict, OutboundDeliveries, OutboundRequest
-
 from lxmf_common import (
+    LxmfConfig,
     build_lxmf_message,
     env,
     hex_bytes,
-    load_or_create_identity,
     log,
     message_id,
-    write_default_rns_config,
+    start_announcements,
 )
+from outbound_delivery import DeliveryConflict, OutboundDeliveries, OutboundRequest
 
 
 BRIDGE_HOST = env("LXMF_BRIDGE_LISTEN_HOST", env("LXMF_BRIDGE_HOST", "0.0.0.0"))
@@ -33,16 +30,10 @@ AGENT_BASE_URL = env(
     "AGENT_BASE_URL",
     "http://bluebubbles-chatgpt-agent.bluebubbles-chatgpt-agent.svc.cluster.local",
 ).rstrip("/")
-RNS_CONFIG_DIR = Path(env("RNS_CONFIG_DIR", "/var/lib/lxmf-bridge/reticulum"))
-LXMF_STORAGE_DIR = Path(env("LXMF_STORAGE_DIR", "/var/lib/lxmf-bridge/lxmf"))
-IDENTITY_PATH = Path(env("LXMF_IDENTITY_PATH", str(LXMF_STORAGE_DIR / "identity")))
+CONFIG = LxmfConfig("/var/lib/lxmf-bridge")
 DISPLAY_NAME = env("LXMF_DISPLAY_NAME", "BlueChat")
-STAMP_COST = int(env("LXMF_STAMP_COST", "8"))
 ANNOUNCE_INTERVAL_SECONDS = int(env("LXMF_ANNOUNCE_INTERVAL_SECONDS", "900"))
 SEND_PATH_TIMEOUT_SECONDS = int(env("LXMF_SEND_PATH_TIMEOUT_SECONDS", "30"))
-OUTBOUND_METHOD = env("LXMF_OUTBOUND_METHOD", "direct").lower()
-RNS_BACKBONE_REMOTE = env("RNS_BACKBONE_REMOTE", "rnode-public.rnode.svc.cluster.local")
-RNS_BACKBONE_PORT = int(env("RNS_BACKBONE_PORT", "4242"))
 
 router = None
 outbound_deliveries = None
@@ -137,7 +128,7 @@ def prepare_lxmf(destination_hash_hex, content, title=""):
     if destination_identity is None:
         raise RuntimeError("destination identity not known")
     return build_lxmf_message(
-        destination_identity, local_destination, content, title, OUTBOUND_METHOD
+        destination_identity, local_destination, content, title, CONFIG.outbound_method
     )
 
 
@@ -257,32 +248,16 @@ class Handler(BaseHTTPRequestHandler):
         log(fmt % args)
 
 
-def announce_loop():
-    while not stop_event.is_set():
-        try:
-            router.announce(local_destination.hash)
-            log(f"Announced LXMF destination {local_destination.hash.hex()}")
-        except Exception as error:
-            log(f"Failed LXMF announce: {error}")
-        stop_event.wait(ANNOUNCE_INTERVAL_SECONDS)
-
-
 def start_bridge():
     global router, local_destination, outbound_deliveries
     if not BRIDGE_SECRET:
         raise RuntimeError("LXMF_BRIDGE_WEBHOOK_SECRET must be set")
-    write_default_rns_config(RNS_CONFIG_DIR, RNS_BACKBONE_REMOTE, RNS_BACKBONE_PORT)
-    LXMF_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-    outbound_deliveries = OutboundDeliveries(LXMF_STORAGE_DIR / "outbound-requests.sqlite")
-    RNS.Reticulum(configdir=str(RNS_CONFIG_DIR))
-    router = LXMF.LXMRouter(storagepath=str(LXMF_STORAGE_DIR))
-    identity = load_or_create_identity(IDENTITY_PATH)
-    local_destination = router.register_delivery_identity(
-        identity, display_name=DISPLAY_NAME, stamp_cost=STAMP_COST
-    )
+    CONFIG.prepare_storage()
+    outbound_deliveries = OutboundDeliveries(CONFIG.storage_dir / "outbound-requests.sqlite")
+    router, local_destination = CONFIG.start_router(DISPLAY_NAME)
     router.register_delivery_callback(delivery_callback)
     log(f"Ready to receive LXMF on {local_destination.hash.hex()} ({DISPLAY_NAME})")
-    threading.Thread(target=announce_loop, daemon=True).start()
+    start_announcements(router, local_destination, stop_event, ANNOUNCE_INTERVAL_SECONDS)
     server = ThreadingHTTPServer((BRIDGE_HOST, BRIDGE_PORT), Handler)
     server.timeout = 1
     return server

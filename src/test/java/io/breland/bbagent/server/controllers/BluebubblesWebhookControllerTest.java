@@ -19,6 +19,7 @@ import io.breland.bbagent.generated.model.BlueBubblesMessageReceivedRequestData;
 import io.breland.bbagent.generated.model.BlueBubblesMessageReceivedRequestDataChatsInner;
 import io.breland.bbagent.server.agent.BBMessageAgent;
 import io.breland.bbagent.server.agent.IncomingMessage;
+import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import io.breland.bbagent.server.agent.transport.bb.BlueBubblesPollSupport;
 import java.time.Instant;
@@ -50,7 +51,23 @@ class BluebubblesWebhookControllerTest {
     var stored =
         storedMessage(CHAT_GUID)
             .handle(Map.of("address", "sender@example.test", "service", "iMessage"))
-            .attachments(List.of(Map.of("guid", "verified-attachment", "mimeType", "image/png")))
+            .attachments(
+                List.of(
+                    Map.of(
+                        "guid",
+                        "verified-attachment",
+                        "mimeType",
+                        7,
+                        "mime_type",
+                        "image/png",
+                        "filename",
+                        "photo.png",
+                        "url",
+                        "https://example.com/photo",
+                        "base64",
+                        "private",
+                        "dataUrl",
+                        "data:image/png;base64,private")))
             .threadOriginatorGuid("verified-thread")
             .replyToGuid("verified-reply");
     when(blueBubbles.getMessage(MESSAGE_GUID)).thenReturn(stored);
@@ -67,7 +84,11 @@ class BluebubblesWebhookControllerTest {
     assertEquals(MESSAGE_GUID, forwarded.messageGuid());
     assertEquals("verified-thread", forwarded.threadOriginatorGuid());
     assertEquals("verified-reply", forwarded.replyToGuid());
-    assertEquals("verified-attachment", forwarded.attachments().getFirst().guid());
+    assertEquals(
+        List.of(
+            new IncomingAttachment(
+                "verified-attachment", "image/png", "photo.png", null, null, null)),
+        forwarded.attachments());
     assertEquals(Instant.ofEpochMilli(1_700_000_000_000L), forwarded.timestamp());
   }
 
@@ -118,8 +139,8 @@ class BluebubblesWebhookControllerTest {
     ApiV1ChatChatGuidMessageGet200ResponseDataInner direct =
         historyData("any;+;e962a8e9a5624efa87082757a97ac8c1", 1);
 
-    assertTrue(BluebubblesWebhookController.resolveIsGroup(group));
-    assertFalse(BluebubblesWebhookController.resolveIsGroup(direct));
+    assertTrue(IncomingMessage.create(group).isGroup());
+    assertFalse(IncomingMessage.create(direct).isGroup());
   }
 
   @Test

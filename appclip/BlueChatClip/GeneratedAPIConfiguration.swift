@@ -114,7 +114,7 @@ enum GeneratedAPIConfiguration {
         return AppClipEventRequest(eventName: eventName, properties: mappedProperties)
     }
 
-    private static func decodeDate(_ decoder: Decoder) throws -> Date {
+    private nonisolated static func decodeDate(_ decoder: Decoder) throws -> Date {
         let value = try decoder.singleValueContainer().decode(String.self)
         let iso = ISO8601DateFormatter()
 
@@ -130,31 +130,6 @@ enum GeneratedAPIConfiguration {
 
         throw DecodingError.dataCorrupted(
             .init(codingPath: decoder.codingPath, debugDescription: "Invalid date")
-        )
-    }
-}
-
-extension AppClipSessionResponse {
-    func replacing(subscription: SubscriptionSummaryResponse) -> AppClipSessionResponse {
-        replacing(subscription: subscription, conversationSettings: conversationSettings)
-    }
-
-    func replacing(conversationSettings: ConversationSettingsResponse) -> AppClipSessionResponse {
-        replacing(subscription: subscription, conversationSettings: conversationSettings)
-    }
-
-    private func replacing(
-        subscription: SubscriptionSummaryResponse,
-        conversationSettings: ConversationSettingsResponse?
-    ) -> AppClipSessionResponse {
-        AppClipSessionResponse(
-            sessionToken: sessionToken,
-            purpose: purpose,
-            expiresAt: expiresAt,
-            account: account,
-            linkedAccounts: linkedAccounts,
-            subscription: subscription,
-            conversationSettings: conversationSettings
         )
     }
 }

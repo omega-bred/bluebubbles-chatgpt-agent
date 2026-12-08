@@ -10,8 +10,10 @@ import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.server.ResponseStatusException;
 
+@RequiredArgsConstructor
 public class SetPreferredModelAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "set_preferred_model";
 
@@ -26,10 +28,6 @@ public class SetPreferredModelAgentTool implements ToolProvider {
               requiredMode = Schema.RequiredMode.NOT_REQUIRED)
           @JsonProperty("model")
           String model) {}
-
-  public SetPreferredModelAgentTool(ModelAccessService modelAccessService) {
-    this.modelAccessService = modelAccessService;
-  }
 
   @Override
   public AgentTool getTool() {

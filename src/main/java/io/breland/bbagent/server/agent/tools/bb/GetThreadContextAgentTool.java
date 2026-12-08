@@ -11,17 +11,14 @@ import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import io.breland.bbagent.server.agent.transport.bb.BlueBubblesHandleAddress;
 import java.util.List;
-import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
+@RequiredArgsConstructor
 public class GetThreadContextAgentTool implements ToolProvider {
 
   private final BBHttpClientWrapper bbHttpClientWrapper;
-
-  public GetThreadContextAgentTool(BBHttpClientWrapper bbHttpClientWrapper) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-  }
 
   public static final String TOOL_NAME = "get_thread_context";
 
@@ -39,8 +36,7 @@ public class GetThreadContextAgentTool implements ToolProvider {
     return new AgentTool(
         TOOL_NAME,
         "Get the latest message and image references for the current thread. Use last_image_message_guid with load_conversation_images to inspect or reuse the photo; last_image_urls contains references, not model image inputs.",
-        JsonSchemaUtilities.functionParameters(
-            Map.of("type", "object", "properties", Map.of(), "additionalProperties", false)),
+        JsonSchemaUtilities.NO_ARGUMENTS,
         false,
         (context, args) -> {
           String threadRootGuid = resolveThreadRootGuid(context);
@@ -118,11 +114,8 @@ public class GetThreadContextAgentTool implements ToolProvider {
   }
 
   private List<String> extractImageUrls(ToolContext context, List<Object> attachments) {
-    if (attachments == null || attachments.isEmpty()) {
-      return List.of();
-    }
-    return IncomingAttachment.fromHistory(attachments, context.getMapper()).stream()
-        .filter(IncomingAttachment::mayBeImage)
+    var history = IncomingAttachment.fromHistory(attachments, context.getMapper());
+    return IncomingAttachment.imageCandidates(history)
         .map(
             attachment ->
                 attachment.guid() == null ? "image" : "attachment_guid:" + attachment.guid())

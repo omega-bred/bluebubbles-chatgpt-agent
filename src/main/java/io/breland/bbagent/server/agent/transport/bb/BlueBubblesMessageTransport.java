@@ -15,16 +15,14 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.BooleanSupplier;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class BlueBubblesMessageTransport implements MessageTransport {
   private final BBHttpClientWrapper bbHttpClientWrapper;
   private final ConcurrentMap<String, String> activeTypingTurns = new ConcurrentHashMap<>();
-
-  public BlueBubblesMessageTransport(BBHttpClientWrapper bbHttpClientWrapper) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-  }
 
   @Override
   public String id() {

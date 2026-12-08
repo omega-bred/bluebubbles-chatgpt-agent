@@ -10,16 +10,14 @@ import io.breland.bbagent.server.agent.memory.ConversationQuestionAnsweringModel
 import io.breland.bbagent.server.agent.reactions.MessageReactionSupport;
 import java.time.Instant;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class ConversationHistoryMessageMapper {
   private final ConversationParticipantResolver participantResolver;
-
-  public ConversationHistoryMessageMapper(ConversationParticipantResolver participantResolver) {
-    this.participantResolver = participantResolver;
-  }
 
   public Optional<QuestionMessage> fromBlueBubbles(
       ApiV1ChatChatGuidMessageGet200ResponseDataInner rawMessage, String requestingAccountId) {

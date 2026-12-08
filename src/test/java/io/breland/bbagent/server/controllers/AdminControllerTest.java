@@ -40,6 +40,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @WebMvcTest(AdminController.class)
 @Import({BBChatGptAgentConfig.class, SecurityConfig.class})
@@ -97,12 +98,7 @@ class AdminControllerTest {
                             .models(List.of()))));
 
     mockMvc
-        .perform(
-            get("/api/v1/admin/get.statistics")
-                .with(
-                    jwt()
-                        .authorities(new SimpleGrantedAuthority("ROLE_bbagent-admin-role"))
-                        .jwt(token -> token.subject("sub-1"))))
+        .perform(get("/api/v1/admin/get.statistics").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.period.from").value("2026-05-01T00:00:00Z"))
         .andExpect(jsonPath("$.timeline[0].bucket_start").value("2026-05-01T00:00:00Z"))
@@ -122,12 +118,7 @@ class AdminControllerTest {
                 .usages(List.of()));
 
     mockMvc
-        .perform(
-            get("/api/v1/admin/get.rate_limit_usage")
-                .with(
-                    jwt()
-                        .authorities(new SimpleGrantedAuthority("ROLE_bbagent-admin-role"))
-                        .jwt(token -> token.subject("sub-1"))))
+        .perform(get("/api/v1/admin/get.rate_limit_usage").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.limit_key").value(MessageResponseRateLimitService.LIMIT_KEY))
         .andExpect(jsonPath("$.usages").isArray());
@@ -150,12 +141,7 @@ class AdminControllerTest {
                 .subscriptions(List.of()));
 
     mockMvc
-        .perform(
-            get("/api/v1/admin/list.subscriptions")
-                .with(
-                    jwt()
-                        .authorities(new SimpleGrantedAuthority("ROLE_bbagent-admin-role"))
-                        .jwt(token -> token.subject("sub-1"))))
+        .perform(get("/api/v1/admin/list.subscriptions").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.stats.total_subscriptions").value(2))
         .andExpect(jsonPath("$.stats.active_subscriptions").value(1))
@@ -168,12 +154,7 @@ class AdminControllerTest {
         .thenReturn(new AdminAccountBlockListResponse().accounts(List.of()));
 
     mockMvc
-        .perform(
-            get("/api/v1/admin/list.accountBlocks")
-                .with(
-                    jwt()
-                        .authorities(new SimpleGrantedAuthority("ROLE_bbagent-admin-role"))
-                        .jwt(token -> token.subject("sub-1"))))
+        .perform(get("/api/v1/admin/list.accountBlocks").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.accounts").isArray());
   }
@@ -200,12 +181,7 @@ class AdminControllerTest {
                             .readStatus(AdminFeedbackItem.ReadStatusEnum.UNREAD))));
 
     mockMvc
-        .perform(
-            get("/api/v1/admin/list.feedback")
-                .with(
-                    jwt()
-                        .authorities(new SimpleGrantedAuthority("ROLE_bbagent-admin-role"))
-                        .jwt(token -> token.subject("sub-1"))))
+        .perform(get("/api/v1/admin/list.feedback").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.unread_count").value(1))
         .andExpect(jsonPath("$.items[0].feedback_text").value("tell your creator this is useful"));
@@ -232,10 +208,7 @@ class AdminControllerTest {
             post("/api/v1/admin/markRead.feedback")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"feedback_id\":\"feedback-1\"}")
-                .with(
-                    jwt()
-                        .authorities(new SimpleGrantedAuthority("ROLE_bbagent-admin-role"))
-                        .jwt(token -> token.subject("sub-1"))))
+                .with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.feedback_id").value("feedback-1"))
         .andExpect(jsonPath("$.read_status").value("read"));
@@ -256,5 +229,11 @@ class AdminControllerTest {
     assertThat(authentication.getAuthorities())
         .extracting("authority")
         .contains("ROLE_bbagent-admin-role");
+  }
+
+  private static RequestPostProcessor admin() {
+    return jwt()
+        .authorities(new SimpleGrantedAuthority("ROLE_bbagent-admin-role"))
+        .jwt(token -> token.subject("sub-1"));
   }
 }

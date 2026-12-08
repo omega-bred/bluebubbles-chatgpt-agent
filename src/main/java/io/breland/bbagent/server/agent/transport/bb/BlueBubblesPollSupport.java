@@ -296,14 +296,6 @@ public final class BlueBubblesPollSupport {
   }
 
   private static String textValue(JsonNode node, String field) {
-    if (node == null || field == null) {
-      return null;
-    }
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    String text = value.asText(null);
-    return text == null || text.isBlank() ? null : text;
+    return node == null ? null : StringUtils.defaultIfBlank(node.path(field).asText(null), null);
   }
 }

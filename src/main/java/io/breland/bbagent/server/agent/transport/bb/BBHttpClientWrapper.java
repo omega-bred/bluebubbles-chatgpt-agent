@@ -9,15 +9,14 @@ import io.breland.bbagent.generated.bluebubblesclient.api.*;
 import io.breland.bbagent.generated.bluebubblesclient.model.*;
 import io.breland.bbagent.server.TimeSupport;
 import io.breland.bbagent.server.agent.BBMessageAgent;
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.account.AgentAccountIdentifiers;
 import io.breland.bbagent.server.agent.reactions.MessageReactionSupport;
 import io.breland.bbagent.server.metrics.OperationalMetricsService;
 import java.io.IOException;
-import java.nio.channels.AsynchronousFileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -45,6 +44,7 @@ import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
@@ -61,6 +61,7 @@ public class BBHttpClientWrapper {
   private static final Duration DIRECT_SEND_MATCH_WINDOW_SKEW = Duration.ofSeconds(10);
   private static final Duration DEFAULT_STOP_TYPING_RETRY_DELAY = Duration.ofSeconds(1);
   private static final int STOP_TYPING_MAX_ATTEMPTS = 3;
+  private static final int MAX_CONTACT_RESPONSE_BYTES = 15 * 1024 * 1024;
   private static final int BLUEBUBBLES_MAX_IN_MEMORY_BYTES = 2 * 1024 * 1024;
   private static final String ANY_DIRECT_CHAT_PREFIX = "any;-;";
 
@@ -108,13 +109,7 @@ public class BBHttpClientWrapper {
 
   public BBHttpClientWrapper(
       String password, V1MessageApi messageApi, V1ContactApi contactApi, V1ICloudApi icloudApi) {
-    this(
-        password,
-        messageApi,
-        contactApi,
-        icloudApi,
-        new ObjectMapper().registerModule(new JavaTimeModule()),
-        null);
+    this(password, messageApi, contactApi, icloudApi, null);
   }
 
   public BBHttpClientWrapper(
@@ -122,22 +117,6 @@ public class BBHttpClientWrapper {
       V1MessageApi messageApi,
       V1ContactApi contactApi,
       V1ICloudApi icloudApi,
-      OperationalMetricsService operationalMetricsService) {
-    this(
-        password,
-        messageApi,
-        contactApi,
-        icloudApi,
-        new ObjectMapper().registerModule(new JavaTimeModule()),
-        operationalMetricsService);
-  }
-
-  private BBHttpClientWrapper(
-      String password,
-      V1MessageApi messageApi,
-      V1ContactApi contactApi,
-      V1ICloudApi icloudApi,
-      ObjectMapper objectMapper,
       @Nullable OperationalMetricsService operationalMetricsService) {
     this.password = password;
     this.apiTimeout = DEFAULT_API_TIMEOUT;
@@ -149,7 +128,7 @@ public class BBHttpClientWrapper {
     this.chatApi = new V1ChatApi(apiClient);
     this.otherApi = new V1OtherApi(apiClient);
     this.icloudApi = icloudApi;
-    this.objectMapper = objectMapper;
+    this.objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
     this.operationalMetricsService = operationalMetricsService;
   }
 
@@ -517,21 +496,10 @@ public class BBHttpClientWrapper {
     return measuredOperation(
         "get_conversation_icon",
         () ->
-            DataBufferUtils.join(
+            readBody(
                     new V1ChatGroupSpecificApi(apiClient)
-                        .getGroupIconWithResponseSpec(chatGuid, password)
-                        .bodyToFlux(DataBuffer.class),
-                    10 * 1024 * 1024)
-                .map(
-                    buffer -> {
-                      try {
-                        byte[] bytes = new byte[buffer.readableByteCount()];
-                        buffer.read(bytes);
-                        return bytes;
-                      } finally {
-                        DataBufferUtils.release(buffer);
-                      }
-                    })
+                        .getGroupIconWithResponseSpec(chatGuid, password),
+                    ChatImage.MAX_BYTES)
                 .onErrorResume(
                     org.springframework.web.reactive.function.client.WebClientResponseException
                         .NotFound.class,
@@ -585,26 +553,34 @@ public class BBHttpClientWrapper {
   }
 
   private <T> T readContactPhotoResponse(
-      org.springframework.web.reactive.function.client.WebClient.ResponseSpec response,
-      Class<T> type,
-      Duration remaining) {
+      WebClient.ResponseSpec response, Class<T> type, Duration remaining) {
     Duration timeout = apiTimeout.compareTo(remaining) < 0 ? apiTimeout : remaining;
     if (timeout.isNegative() || timeout.isZero())
       throw new IllegalStateException("Contact photo lookup timed out");
-    return DataBufferUtils.join(response.bodyToFlux(DataBuffer.class), 15 * 1024 * 1024)
+    return readBody(response, MAX_CONTACT_RESPONSE_BYTES)
+        .map(
+            bytes -> {
+              try {
+                return objectMapper.readValue(bytes, type);
+              } catch (IOException e) {
+                throw new IllegalStateException("Unable to decode contact photo response");
+              }
+            })
+        .block(timeout);
+  }
+
+  private static Mono<byte[]> readBody(WebClient.ResponseSpec response, int maxBytes) {
+    return DataBufferUtils.join(response.bodyToFlux(DataBuffer.class), maxBytes)
         .map(
             buffer -> {
               try {
                 byte[] bytes = new byte[buffer.readableByteCount()];
                 buffer.read(bytes);
-                return objectMapper.readValue(bytes, type);
-              } catch (IOException e) {
-                throw new IllegalStateException("Unable to decode contact photo response");
+                return bytes;
               } finally {
                 DataBufferUtils.release(buffer);
               }
-            })
-        .block(timeout);
+            });
   }
 
   private static BlueBubblesContactIdentity contactIdentity(Contact contact) {
@@ -661,31 +637,22 @@ public class BBHttpClientWrapper {
 
   private Path downloadAttachment(String attachmentGuid, Integer width, String quality) {
     long startedNanos = System.nanoTime();
+    TemporaryAttachment download = null;
     try {
-      Path tempPath = Files.createTempFile("bb-attachment-", ".bin");
-      AsynchronousFileChannel channel =
-          AsynchronousFileChannel.open(
-              tempPath, StandardOpenOption.WRITE, StandardOpenOption.CREATE);
       var body =
           attachmentApi
               .apiV1AttachmentAttachmentGuidDownloadGetWithResponseSpec(
                   attachmentGuid, password, width, null, quality, 0)
               .bodyToFlux(DataBuffer.class);
-      DataBufferUtils.write(body, channel)
-          .doOnNext(DataBufferUtils.releaseConsumer())
+      download = TemporaryAttachment.create("bb-attachment-", ".bin");
+      // The Path overload owns the file channel and releases written buffers.
+      DataBufferUtils.write(body, download.path())
           .doOnDiscard(DataBuffer.class, DataBufferUtils.releaseConsumer())
-          .doFinally(
-              signal -> {
-                try {
-                  channel.close();
-                } catch (IOException ignored) {
-                  // best effort cleanup
-                }
-              })
-          .blockLast(Duration.of(30, ChronoUnit.SECONDS));
+          .block(DEFAULT_API_TIMEOUT);
       recordOperationMetric("download_attachment", true, null, startedNanos);
-      return tempPath;
+      return download.path();
     } catch (Exception e) {
+      if (download != null) download.close();
       recordOperationMetric(
           "download_attachment", false, OperationalMetricsService.failureType(e), startedNanos);
       throw new RuntimeException("Failed to download attachment with guid " + attachmentGuid, e);
@@ -720,7 +687,7 @@ public class BBHttpClientWrapper {
       ApiV1AttachmentUploadPost200Response response =
           attachmentApi
               .apiV1AttachmentUploadPost(path.toFile(), password)
-              .block(Duration.of(30, ChronoUnit.SECONDS));
+              .block(DEFAULT_API_TIMEOUT);
       String uploadedPath =
           Optional.ofNullable(response)
               .filter(r1 -> r1.getStatus() != null && r1.getStatus() == 200)
@@ -746,27 +713,14 @@ public class BBHttpClientWrapper {
       return null;
     }
     String safeName = StringUtils.defaultIfBlank(filename, "attachment");
-    Path tempPath = null;
-    try {
-      String suffix = "";
-      int dot = safeName.lastIndexOf('.');
-      if (dot > 0 && dot < safeName.length() - 1) {
-        suffix = safeName.substring(dot);
-      }
-      tempPath = Files.createTempFile("bb-attach-", suffix);
-      Files.write(tempPath, bytes);
-      return uploadAttachment(tempPath);
+    int dot = safeName.lastIndexOf('.');
+    String suffix = dot > 0 && dot < safeName.length() - 1 ? safeName.substring(dot) : "";
+    try (var temp = TemporaryAttachment.create("bb-attach-", suffix)) {
+      Files.write(temp.path(), bytes);
+      return uploadAttachment(temp.path());
     } catch (IOException e) {
       log.warn("Failed to write attachment temp file {}", safeName, e);
       return null;
-    } finally {
-      if (tempPath != null) {
-        try {
-          Files.deleteIfExists(tempPath);
-        } catch (IOException ignored) {
-          // best effort cleanup
-        }
-      }
     }
   }
 
@@ -841,7 +795,7 @@ public class BBHttpClientWrapper {
               .build());
     }
     request.where(where);
-    return executeMessageQuery(request.build(), Duration.of(120, ChronoUnit.SECONDS));
+    return executeMessageQuery(request.build(), Duration.ofMinutes(2));
   }
 
   private List<Message> executeMessageQuery(

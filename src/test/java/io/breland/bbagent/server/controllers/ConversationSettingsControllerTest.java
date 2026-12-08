@@ -39,15 +39,7 @@ class ConversationSettingsControllerTest {
 
   @Test
   void getsConversationSettingsForConversationPurposeSession() throws Exception {
-    when(appClipSessionService.authenticate("clip-session"))
-        .thenReturn(
-            Optional.of(
-                new AppClipSessionService.AuthenticatedAppClipSession(
-                    "account-1",
-                    WebsiteAccountService.LINK_PURPOSE_CONVERSATION_SETTINGS,
-                    "chat-guid",
-                    Instant.now().plusSeconds(300),
-                    "next-clip-session")));
+    authenticate(WebsiteAccountService.LINK_PURPOSE_CONVERSATION_SETTINGS, "chat-guid");
     when(settingsService.getSettings("account-1", "chat-guid"))
         .thenReturn(settingsResponse("default", "Balanced"));
 
@@ -65,15 +57,7 @@ class ConversationSettingsControllerTest {
 
   @Test
   void rejectsAccountPurposeSession() throws Exception {
-    when(appClipSessionService.authenticate("clip-session"))
-        .thenReturn(
-            Optional.of(
-                new AppClipSessionService.AuthenticatedAppClipSession(
-                    "account-1",
-                    WebsiteAccountService.LINK_PURPOSE_ACCOUNT_LINK,
-                    null,
-                    Instant.now().plusSeconds(300),
-                    "next-clip-session")));
+    authenticate(WebsiteAccountService.LINK_PURPOSE_ACCOUNT_LINK, null);
 
     mockMvc
         .perform(
@@ -87,15 +71,7 @@ class ConversationSettingsControllerTest {
 
   @Test
   void updatesResponsiveness() throws Exception {
-    when(appClipSessionService.authenticate("clip-session"))
-        .thenReturn(
-            Optional.of(
-                new AppClipSessionService.AuthenticatedAppClipSession(
-                    "account-1",
-                    WebsiteAccountService.LINK_PURPOSE_CONVERSATION_SETTINGS,
-                    "chat-guid",
-                    Instant.now().plusSeconds(300),
-                    "next-clip-session")));
+    authenticate(WebsiteAccountService.LINK_PURPOSE_CONVERSATION_SETTINGS, "chat-guid");
     when(settingsService.updateResponsiveness(
             eq("account-1"), eq("chat-guid"), eq("more_responsive")))
         .thenReturn(
@@ -115,15 +91,7 @@ class ConversationSettingsControllerTest {
 
   @Test
   void updatesGroupMemoryWithinAuthenticatedConversationScope() throws Exception {
-    when(appClipSessionService.authenticate("clip-session"))
-        .thenReturn(
-            Optional.of(
-                new AppClipSessionService.AuthenticatedAppClipSession(
-                    "account-1",
-                    WebsiteAccountService.LINK_PURPOSE_CONVERSATION_SETTINGS,
-                    "chat-guid",
-                    Instant.now().plusSeconds(300),
-                    "next-clip-session")));
+    authenticate(WebsiteAccountService.LINK_PURPOSE_CONVERSATION_SETTINGS, "chat-guid");
     when(settingsService.updateGroupMemory("account-1", "chat-guid", true))
         .thenReturn(
             new ConversationSettingsUpdateResponse()
@@ -142,15 +110,7 @@ class ConversationSettingsControllerTest {
 
   @Test
   void updatesPersonalCatchupsWithinAuthenticatedAccountAndConversationScope() throws Exception {
-    when(appClipSessionService.authenticate("clip-session"))
-        .thenReturn(
-            Optional.of(
-                new AppClipSessionService.AuthenticatedAppClipSession(
-                    "account-1",
-                    WebsiteAccountService.LINK_PURPOSE_CONVERSATION_SETTINGS,
-                    "chat-guid",
-                    Instant.now().plusSeconds(300),
-                    "next-clip-session")));
+    authenticate(WebsiteAccountService.LINK_PURPOSE_CONVERSATION_SETTINGS, "chat-guid");
     when(settingsService.updateCatchups(
             "account-1", "chat-guid", true, "America/Los_Angeles", "22:00", "08:00"))
         .thenReturn(
@@ -196,5 +156,17 @@ class ConversationSettingsControllerTest {
                 .timezone("UTC")
                 .quietStart("22:00")
                 .quietEnd("08:00"));
+  }
+
+  private void authenticate(String purpose, String chatGuid) {
+    when(appClipSessionService.authenticate("clip-session"))
+        .thenReturn(
+            Optional.of(
+                new AppClipSessionService.AuthenticatedAppClipSession(
+                    "account-1",
+                    purpose,
+                    chatGuid,
+                    Instant.now().plusSeconds(300),
+                    "next-clip-session")));
   }
 }

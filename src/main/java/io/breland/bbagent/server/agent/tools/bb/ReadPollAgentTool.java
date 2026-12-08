@@ -16,17 +16,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 
+@RequiredArgsConstructor
 public class ReadPollAgentTool implements ToolProvider {
 
   public static final String TOOL_NAME = "read_poll";
 
   private final BBHttpClientWrapper bbHttpClientWrapper;
-
-  public ReadPollAgentTool(BBHttpClientWrapper bbHttpClientWrapper) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-  }
 
   @Schema(description = "Read an iMessage poll and its current votes.")
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -80,40 +78,29 @@ public class ReadPollAgentTool implements ToolProvider {
   }
 
   private static void addContextCandidates(Set<String> candidates, IncomingMessage message) {
-    if (message == null) {
-      return;
-    }
     if (BlueBubblesPollSupport.isPollBundle(message.balloonBundleId())) {
       addCandidate(candidates, message.associatedMessageGuid());
       addCandidate(candidates, message.messageGuid());
     }
-    if (StringUtils.isNotBlank(message.replyToGuid())) {
-      addCandidate(candidates, message.replyToGuid());
-    }
-    if (StringUtils.isNotBlank(message.threadOriginatorGuid())) {
-      addCandidate(candidates, message.threadOriginatorGuid());
-    }
+    addCandidate(candidates, message.replyToGuid());
+    addCandidate(candidates, message.threadOriginatorGuid());
   }
 
   private static void addCandidate(Set<String> candidates, String messageGuid) {
     String normalized = BlueBubblesPollSupport.normalizeMessageGuid(messageGuid);
-    if (StringUtils.isNotBlank(normalized)) {
+    if (normalized != null) {
       candidates.add(normalized);
     }
   }
 
   private List<ApiV1ChatChatGuidMessageGet200ResponseDataInner> recentMessages(
       IncomingMessage message) {
-    if (message == null || StringUtils.isBlank(message.chatGuid())) {
+    if (StringUtils.isBlank(message.chatGuid())) {
       return List.of();
     }
     try {
-      List<ApiV1ChatChatGuidMessageGet200ResponseDataInner> messages =
-          bbHttpClientWrapper.getMessagesInChat(message.chatGuid());
-      if (messages == null) {
-        return List.of();
-      }
-      return messages;
+      return java.util.Objects.requireNonNullElse(
+          bbHttpClientWrapper.getMessagesInChat(message.chatGuid()), List.of());
     } catch (RuntimeException e) {
       return List.of();
     }
@@ -123,7 +110,7 @@ public class ReadPollAgentTool implements ToolProvider {
       Set<String> candidates,
       List<ApiV1ChatChatGuidMessageGet200ResponseDataInner> messages,
       String requestedGuid) {
-    if (StringUtils.isBlank(requestedGuid) || messages == null) {
+    if (requestedGuid == null) {
       return;
     }
     messages.stream()
@@ -133,7 +120,7 @@ public class ReadPollAgentTool implements ToolProvider {
 
   private static boolean historyMessageMatchesGuid(
       ApiV1ChatChatGuidMessageGet200ResponseDataInner message, String requestedGuid) {
-    if (message == null || StringUtils.isBlank(requestedGuid)) {
+    if (message == null) {
       return false;
     }
     return requestedGuid.equals(BlueBubblesPollSupport.normalizeMessageGuid(message.getGuid()))

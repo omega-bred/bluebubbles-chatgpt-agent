@@ -3,9 +3,10 @@ package io.breland.bbagent.server.agent;
 import io.breland.bbagent.generated.bluebubblesclient.model.ApiV1ChatChatGuidMessageGet200ResponseDataInner;
 import io.breland.bbagent.server.TimeSupport;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
-import io.breland.bbagent.server.controllers.BluebubblesWebhookController;
+import io.breland.bbagent.server.agent.transport.bb.BlueBubblesChats;
 import java.time.Instant;
 import java.util.List;
+import org.apache.commons.lang3.StringUtils;
 
 public record IncomingMessage(
     String transport,
@@ -98,8 +99,7 @@ public record IncomingMessage(
         null,
         null,
         null,
-        isSystemMessage,
-        false);
+        isSystemMessage);
   }
 
   public IncomingMessage(
@@ -126,21 +126,18 @@ public record IncomingMessage(
         isGroup,
         timestamp,
         attachments,
-        null,
-        null,
-        null,
-        isSystemMessage,
-        false);
+        isSystemMessage);
   }
 
   public static IncomingMessage create(ApiV1ChatChatGuidMessageGet200ResponseDataInner message) {
     if (message == null) {
       return null;
     }
+    var chats = message.getChats();
     String chatGuid =
-        message.getChats() == null
+        chats == null || chats.isEmpty() || chats.getFirst() == null
             ? null
-            : message.getChats().stream().findFirst().map(chat -> chat.getGuid()).orElse(null);
+            : chats.getFirst().getGuid();
     String sender = message.getHandle() == null ? null : message.getHandle().getAddress();
     return new IncomingMessage(
         TRANSPORT_BLUEBUBBLES,
@@ -151,28 +148,22 @@ public record IncomingMessage(
         message.getIsFromMe(),
         BBMessageAgent.IMESSAGE_SERVICE,
         sender,
-        BluebubblesWebhookController.resolveIsGroup(message),
+        BlueBubblesChats.isGroup(message),
         TimeSupport.epochSecondsOrMillisOrNow(message.getDateCreated()),
         List.of(),
         message.getBalloonBundleId(),
         message.getAssociatedMessageGuid(),
         null,
-        (message.getIsSystemMessage() != null && message.getIsSystemMessage())
-            || (message.getIsServiceMessage() != null && message.getIsServiceMessage()));
+        Boolean.TRUE.equals(message.getIsSystemMessage())
+            || Boolean.TRUE.equals(message.getIsServiceMessage()));
   }
 
   public static String transportPrefix(String transport, String id) {
-    if (id == null || id.isBlank()) {
-      return id;
-    }
-    if (transport == null || transport.isBlank()) {
+    if (StringUtils.isAnyBlank(id, transport)) {
       return id;
     }
     String prefix = transport + ":";
-    if (id.startsWith(prefix)) {
-      return id;
-    }
-    return prefix + id;
+    return id.startsWith(prefix) ? id : prefix + id;
   }
 
   public static String stripTransportPrefix(String id) {
@@ -187,14 +178,11 @@ public record IncomingMessage(
   }
 
   public static String chatGuidOrNull(IncomingMessage message) {
-    if (message == null || message.chatGuid() == null || message.chatGuid().isBlank()) {
-      return null;
-    }
-    return message.chatGuid();
+    return message == null ? null : StringUtils.defaultIfBlank(message.chatGuid(), null);
   }
 
   public String transportOrDefault() {
-    return transport != null && !transport.isBlank() ? transport : TRANSPORT_BLUEBUBBLES;
+    return StringUtils.defaultIfBlank(transport, TRANSPORT_BLUEBUBBLES);
   }
 
   public boolean isBlueBubblesTransport() {
@@ -224,36 +212,36 @@ public record IncomingMessage(
   }
 
   public String computeMessageFingerprint() {
-    if (this.messageGuid() != null && !this.messageGuid().isBlank()) {
-      return "guid:" + this.messageGuid();
+    if (StringUtils.isNotBlank(messageGuid)) {
+      return "guid:" + messageGuid;
     }
-    String sender = this.sender() != null ? this.sender() : "";
-    String text = this.text() != null ? this.text() : "";
-    long timestamp = this.timestamp() != null ? this.timestamp().toEpochMilli() : 0L;
-    int attachmentCount = this.attachments() != null ? this.attachments().size() : 0;
-    return sender + "|" + text + "|" + timestamp + "|" + attachmentCount;
+    long millis = timestamp == null ? 0L : timestamp.toEpochMilli();
+    int attachmentCount = attachments == null ? 0 : attachments.size();
+    return StringUtils.defaultString(sender)
+        + "|"
+        + StringUtils.defaultString(text)
+        + "|"
+        + millis
+        + "|"
+        + attachmentCount;
   }
 
   public String summaryForHistory() {
     StringBuilder builder = new StringBuilder();
-    if (messageGuid != null && !messageGuid.isBlank()) {
+    if (StringUtils.isNotBlank(messageGuid)) {
       builder.append("[messageGuid=").append(messageGuid).append("] ");
     }
-    if (!Boolean.TRUE.equals(fromMe) && sender != null && !sender.isBlank()) {
+    if (!Boolean.TRUE.equals(fromMe) && StringUtils.isNotBlank(sender)) {
       builder.append(sender).append(": ");
     }
-    if (text != null && !text.isBlank()) {
-      builder.append(text);
-    } else {
-      builder.append("[no text]");
-    }
+    builder.append(StringUtils.defaultIfBlank(text, "[no text]"));
     appendAttachmentSummary(builder);
     return builder.toString();
   }
 
   public String metadataForHistory() {
     StringBuilder builder = new StringBuilder();
-    if (messageGuid != null && !messageGuid.isBlank()) {
+    if (StringUtils.isNotBlank(messageGuid)) {
       builder.append("[messageGuid=").append(messageGuid).append("]");
     }
     appendAttachmentSummary(builder);
@@ -262,11 +250,12 @@ public record IncomingMessage(
 
   private void appendAttachmentSummary(StringBuilder builder) {
     if (attachments != null && !attachments.isEmpty()) {
-      long imageCount = attachments.stream().filter(IncomingAttachment::mayBeImage).count();
+      long imageCount = IncomingAttachment.imageCandidates(attachments).count();
       if (imageCount > 0) {
         builder.append(" [").append(imageCount).append(" image(s)]");
       }
       for (IncomingAttachment attachment : attachments) {
+        if (attachment == null) continue;
         builder
             .append(" [attachmentGuid=")
             .append(attachment.guid())

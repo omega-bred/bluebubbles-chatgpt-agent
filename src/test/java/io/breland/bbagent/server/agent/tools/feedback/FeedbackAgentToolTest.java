@@ -7,13 +7,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.profile.AgentProfile;
 import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolContextFixture;
 import io.breland.bbagent.server.feedback.FeedbackService;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -33,7 +31,11 @@ class FeedbackAgentToolTest {
     AgentProfile profile = Mockito.mock(AgentProfile.class);
     when(profile.resolveOrCreateAccountId(any())).thenReturn(Optional.of("account-1"));
     ToolContext context =
-        ToolContextFixture.with(message()).objectMapper(mapper).profile(profile).build();
+        ToolContextFixture.with(
+                ToolContextFixture.message("iMessage;+;chat-1", "Can you support voice notes?"))
+            .objectMapper(mapper)
+            .profile(profile)
+            .build();
     var args = mapper.createObjectNode();
     args.put("feedback", "Can you support voice notes?");
     args.put("category", "capability");
@@ -45,20 +47,5 @@ class FeedbackAgentToolTest {
     verify(feedbackService)
         .recordFeedback(
             any(), eq("account-1"), eq("Can you support voice notes?"), eq("capability"));
-  }
-
-  private IncomingMessage message() {
-    return new IncomingMessage(
-        "iMessage;+;chat-1",
-        "msg-1",
-        null,
-        "Can you support voice notes?",
-        false,
-        "iMessage",
-        "Alice",
-        false,
-        Instant.now(),
-        List.of(),
-        false);
   }
 }

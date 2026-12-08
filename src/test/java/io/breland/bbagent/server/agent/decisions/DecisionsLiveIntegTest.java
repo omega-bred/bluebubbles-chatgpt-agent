@@ -13,11 +13,13 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 /** Explicit opt-in: synthetic evidence only, no messaging, memory writes or tool execution. */
 @EnabledIfEnvironmentVariable(named = "BBAGENT_DECISIONS_LIVE_TEST", matches = "true")
+@Tag("live")
 class DecisionsLiveIntegTest {
   private final DecisionsProperties properties = new DecisionsProperties();
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();

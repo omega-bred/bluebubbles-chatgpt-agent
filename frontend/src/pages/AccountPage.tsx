@@ -17,6 +17,7 @@ import { CenteredMessage } from "../components/CenteredMessage";
 import { SiteNav } from "../components/SiteNav";
 import { subscriptionApi, websiteAccountApi } from "../services/api-client";
 import { trackEvent } from "../services/analytics";
+import { formatCount, formatDateTime, formatSubscriptionStatus } from "../utils/format";
 import { displayModelLabel } from "../utils/model-label";
 
 export function AccountPage({ auth }: { auth: AuthState }) {
@@ -250,7 +251,7 @@ function UsageLimitsPanel({ limits }: { limits: WebsiteUsageLimitSummary[] }) {
         <p className="eyebrow">Usage</p>
         <h2>{primaryLimit.limit_label || "Monthly assistant responses"}</h2>
         <p className="muted">
-          {formatUsageCount(remaining)} responses remain before the monthly reset.
+          {formatCount(remaining)} responses remain before the monthly reset.
         </p>
       </div>
       <div
@@ -267,12 +268,12 @@ function UsageLimitsPanel({ limits }: { limits: WebsiteUsageLimitSummary[] }) {
         </div>
         <div className="usage-stats">
           <span>
-            <strong>{formatUsageCount(used)}</strong> used
+            <strong>{formatCount(used)}</strong> used
           </span>
           <span>
-            <strong>{formatUsageCount(limit)}</strong> monthly limit
+            <strong>{formatCount(limit)}</strong> monthly limit
           </span>
-          <span>Resets {formatAccountDate(primaryLimit.window_end)}</span>
+          <span>Resets {formatDateTime(primaryLimit.window_end)}</span>
         </div>
       </div>
     </article>
@@ -310,7 +311,7 @@ function SubscriptionRows({
               {formatPlanLabel(subscription.plan_key, plans)}
             </span>
           </div>
-          <p>{subscription.current_period_end ? `Renews ${formatAccountDate(subscription.current_period_end)}` : "No renewal date"}</p>
+          <p>{subscription.current_period_end ? `Renews ${formatDateTime(subscription.current_period_end)}` : "No renewal date"}</p>
         </div>
       ))}
     </div>
@@ -322,23 +323,12 @@ function premiumAccessText(
   activeSubscription: AdminSubscriptionItem | undefined,
 ) {
   if (subscription?.premium_until) {
-    return `Premium through ${formatAccountDate(subscription.premium_until)}.`;
+    return `Premium through ${formatDateTime(subscription.premium_until)}.`;
   }
   if (activeSubscription?.status) {
     return `Premium subscription is ${formatSubscriptionStatus(activeSubscription.status).toLowerCase()}.`;
   }
   return "Premium is active.";
-}
-
-function formatSubscriptionStatus(value: string | undefined) {
-  if (!value) {
-    return "Unknown";
-  }
-  return value
-    .split(/[_-]+/)
-    .filter(Boolean)
-    .map((part) => part[0].toUpperCase() + part.slice(1))
-    .join(" ");
 }
 
 function formatProviderLabel(value: string | undefined) {
@@ -445,21 +435,6 @@ function formatBillingInterval(value: string | undefined) {
     default:
       return value ? `/${value}` : "";
   }
-}
-
-function formatAccountDate(value: Date | number | string | null | undefined) {
-  if (!value) {
-    return "";
-  }
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isFinite(date.getTime())
-    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date)
-    : "";
-}
-
-function formatUsageCount(value: number | string | undefined) {
-  const numeric = Number(value || 0);
-  return Number.isFinite(numeric) ? new Intl.NumberFormat().format(numeric) : "0";
 }
 
 function clampPercentage(value: number) {

@@ -4,6 +4,7 @@ import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.jsonSche
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.breland.bbagent.server.agent.tools.AgentTool;
+import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -65,7 +66,7 @@ public class SendReactionAgentTool implements ToolProvider {
             return "missing reaction";
           }
           if (!context.canSendResponses()) {
-            return "skipped: outdated workflow";
+            return ToolContext.OUTDATED_WORKFLOW;
           }
           boolean sent =
               context.sendReaction(

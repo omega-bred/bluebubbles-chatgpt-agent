@@ -8,6 +8,7 @@ import io.breland.bbagent.server.appclip.AppClipEventService;
 import io.breland.bbagent.server.appclip.AppClipSessionAuthenticationFilter;
 import io.breland.bbagent.server.appclip.AppClipSessionService;
 import io.breland.bbagent.server.appclip.AppClipSessionService.AuthenticatedAppClipSession;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -24,14 +25,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("${openapi.blueBubblesChatGPTAgentOpenAPISpec.base-path:}")
+@RequiredArgsConstructor
 public class AppClipController {
   private final AppClipSessionService sessionService;
   private final AppClipEventService eventService;
-
-  public AppClipController(AppClipSessionService sessionService, AppClipEventService eventService) {
-    this.sessionService = sessionService;
-    this.eventService = eventService;
-  }
 
   @PostMapping(
       path = "/api/v1/appClip/createSession.appClipSessions",

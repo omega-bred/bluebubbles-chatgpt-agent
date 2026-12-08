@@ -4,20 +4,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.account.AgentAccountIdentifiers;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class WallartConversationAccess {
   private final BBHttpClientWrapper bbHttpClientWrapper;
   private final WallartMcpProperties properties;
-
-  public WallartConversationAccess(
-      BBHttpClientWrapper bbHttpClientWrapper, WallartMcpProperties properties) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-    this.properties = properties;
-  }
 
   public boolean isAllowed(IncomingMessage message) {
     if (message == null || !message.isBlueBubblesTransport()) {

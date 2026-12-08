@@ -6,17 +6,15 @@ import com.openai.models.responses.ResponseCreateParams;
 import com.openai.models.responses.Tool;
 import com.openai.models.responses.WebSearchTool;
 import io.breland.bbagent.server.agent.IncomingMessage;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class ModelPicker {
   private final ModelAccessService modelAccessService;
-
-  public ModelPicker(ModelAccessService modelAccessService) {
-    this.modelAccessService = modelAccessService;
-  }
 
   public ResponseCreateParams.Builder applyResponsesModelParams(
       ResponseCreateParams.Builder builder,

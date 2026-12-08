@@ -27,7 +27,7 @@ public class ConversationJournalService {
       ConversationMemoryStore store,
       AgentAccountResolver accountResolver,
       @Value("${bbagent.memory.group.debounce:PT60S}") Duration debounce,
-      @Value("${bbagent.memory.group.enabled:false}") boolean globallyEnabled) {
+      @Value(ConversationMemorySettingsService.GROUP_MEMORY_ENABLED) boolean globallyEnabled) {
     this.store = store;
     this.accountResolver = accountResolver;
     this.debounce = debounce == null ? Duration.ofSeconds(60) : debounce;

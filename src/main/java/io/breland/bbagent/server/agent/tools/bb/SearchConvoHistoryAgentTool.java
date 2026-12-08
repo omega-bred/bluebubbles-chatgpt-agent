@@ -14,8 +14,10 @@ import io.breland.bbagent.server.agent.transport.bb.BlueBubblesHandleAddress;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.lang.Nullable;
 
+@RequiredArgsConstructor
 public class SearchConvoHistoryAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "search_convo_history";
   private final BBHttpClientWrapper bbHttpClientWrapper;
@@ -39,10 +41,6 @@ public class SearchConvoHistoryAgentTool implements ToolProvider {
       @Nullable String sender,
       @Nullable Boolean isFromMe,
       List<IncomingAttachment> attachments) {}
-
-  public SearchConvoHistoryAgentTool(BBHttpClientWrapper bbHttpClientWrapper) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-  }
 
   public AgentTool getTool() {
     return new AgentTool(

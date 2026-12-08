@@ -13,18 +13,15 @@ import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class WallartMcpClient {
   private final WallartMcpProperties properties;
   private final ObjectMapper objectMapper;
-
-  public WallartMcpClient(WallartMcpProperties properties, ObjectMapper objectMapper) {
-    this.properties = properties;
-    this.objectMapper = objectMapper;
-  }
 
   public String showNewArt(String prompt) {
     return textResult(

@@ -3,6 +3,7 @@ package io.breland.bbagent.server.agent.tools.wallart;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.breland.bbagent.generated.bluebubblesclient.model.AddressEntry;
 import io.breland.bbagent.generated.bluebubblesclient.model.Contact;
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.account.AgentAccountIdentifiers;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
@@ -34,7 +35,7 @@ public class WallartContactPhotos {
       if (result.stream().anyMatch(photo -> photo.matches(address))) continue;
       Photo photo = resolveOne(address, deadline);
       if (photo.image() != null) {
-        if (retainedBytes + photo.image().bytes().length > WallartImageInputs.MAX_TOTAL_BYTES) {
+        if (retainedBytes + photo.image().bytes().length > ChatImage.MAX_TOTAL_BYTES) {
           photo =
               new Photo(
                   photo.participant(),
@@ -148,7 +149,7 @@ public class WallartContactPhotos {
   private Photo photo(
       String address, String name, List<String> aliases, String data, String source) {
     try {
-      var image = WallartImageInputs.decodeContact(data);
+      var image = ChatImage.decodePhoto(data);
       return new Photo(address, name, aliases, image, source, "available");
     } catch (IllegalArgumentException ignored) {
       return new Photo(address, name, aliases, null, source, "unsupported_photo");
@@ -176,7 +177,7 @@ public class WallartContactPhotos {
       String participant,
       String name,
       List<String> aliases,
-      WallartImageInputs.ImageData image,
+      ChatImage image,
       String source,
       String status) {
     boolean matches(String address) {

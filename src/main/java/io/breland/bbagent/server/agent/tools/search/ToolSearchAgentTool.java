@@ -11,17 +11,18 @@ import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolJson;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import java.io.IOException;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
 import org.springframework.ai.tool.toolsearch.ToolReference;
 import org.springframework.ai.tool.toolsearch.ToolSearchRequest;
 import org.springframework.ai.tool.toolsearch.index.lucene.LuceneToolIndex;
 
+@RequiredArgsConstructor
 public final class ToolSearchAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "toolSearchTool";
   private static final int DEFAULT_MAX_RESULTS = 5;
@@ -33,13 +34,6 @@ public final class ToolSearchAgentTool implements ToolProvider {
 
   private final ObjectMapper objectMapper;
   private final BiFunction<IncomingMessage, String, List<ToolIndexEntry>> toolEntriesProvider;
-
-  public ToolSearchAgentTool(
-      ObjectMapper objectMapper,
-      BiFunction<IncomingMessage, String, List<ToolIndexEntry>> toolEntriesProvider) {
-    this.objectMapper = objectMapper;
-    this.toolEntriesProvider = toolEntriesProvider;
-  }
 
   @Override
   public AgentTool getTool() {
@@ -83,13 +77,13 @@ public final class ToolSearchAgentTool implements ToolProvider {
   }
 
   private String search(ToolContext context, JsonNode args) {
-    String query = StringUtils.trimToEmpty(textArg(args, "query"));
+    if (args == null) return "[]";
+    String query = args.path("query").asText("").trim();
     if (query.isBlank()) {
       return "[]";
     }
-    int maxResults = intArg(args, "maxResults", DEFAULT_MAX_RESULTS);
-    maxResults = Math.max(MIN_MAX_RESULTS, Math.min(MAX_MAX_RESULTS, maxResults));
-    String categoryFilter = StringUtils.trimToNull(textArg(args, "categoryFilter"));
+    int maxResults = maxResults(args.path("maxResults"));
+    String categoryFilter = StringUtils.trimToNull(args.path("categoryFilter").asText(null));
     List<ToolIndexEntry> toolEntries =
         toolEntriesProvider.apply(context == null ? null : context.message(), categoryFilter);
     String sessionId = "agent-tool-search-" + UUID.randomUUID();
@@ -109,34 +103,29 @@ public final class ToolSearchAgentTool implements ToolProvider {
               .toList();
       return objectMapper.writeValueAsString(toolNames);
     } catch (IOException | RuntimeException e) {
-      return ToolJson.stringify(objectMapper, List.of(), "[]");
+      return "[]";
     }
   }
 
-  private static String textArg(JsonNode args, String fieldName) {
-    return args == null ? null : args.path(fieldName).asText(null);
+  private static int maxResults(JsonNode value) {
+    int requested =
+        value.canConvertToInt()
+            ? value.asInt()
+            : value.isTextual()
+                ? NumberUtils.toInt(value.asText(), DEFAULT_MAX_RESULTS)
+                : DEFAULT_MAX_RESULTS;
+    return Math.clamp(requested, MIN_MAX_RESULTS, MAX_MAX_RESULTS);
   }
 
-  private static int intArg(JsonNode args, String fieldName, int fallback) {
-    if (args == null) {
-      return fallback;
-    }
-    JsonNode value = args.path(fieldName);
-    if (value.canConvertToInt()) {
-      return value.asInt(fallback);
-    }
-    if (value.isTextual()) {
-      return NumberUtils.toInt(value.asText(), fallback);
-    }
-    return fallback;
-  }
+  private record ToolSummary(String name, String category, String description, String parameters) {}
 
   public static String summaryFor(AgentTool tool, String category, ObjectMapper objectMapper) {
-    Map<String, Object> summary = new LinkedHashMap<>();
-    summary.put("name", tool.name());
-    summary.put("category", category);
-    summary.put("description", tool.description());
-    summary.put("parameters", ToolJson.stringify(objectMapper, tool.parameters(), ""));
+    var summary =
+        new ToolSummary(
+            tool.name(),
+            category,
+            tool.description(),
+            ToolJson.stringify(objectMapper, tool.parameters(), ""));
     return ToolJson.stringify(
         objectMapper,
         summary,

@@ -5,17 +5,18 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.breland.bbagent.server.agent.IncomingMessage;
-import io.breland.bbagent.server.agent.memory.*;
 import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.AuthorizedMemory;
+import io.breland.bbagent.server.agent.memory.MemoryScopeResolver;
+import io.breland.bbagent.server.agent.tools.AgentTool;
+import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolContextFixture;
-import io.breland.bbagent.server.agent.tools.ToolProvider;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class MemoryAgentToolTest {
   private final ObjectMapper mapper = new ObjectMapper();
-  private final HindsightClient client = mock(HindsightClient.class);
   private final MemoryScopeResolver scope = mock(MemoryScopeResolver.class);
   private final IncomingMessage message =
       new IncomingMessage(
@@ -31,108 +32,88 @@ class MemoryAgentToolTest {
           Instant.now(),
           List.of(),
           false);
-  private final io.breland.bbagent.server.agent.tools.ToolContext context =
-      ToolContextFixture.with(message).build();
+  private final ToolContext context = ToolContextFixture.with(message).build();
+
+  private final List<AgentTool> tools = new MemoryAgentTools(scope).getTools();
+
+  private String call(String name, String args) throws Exception {
+    var tool = tools.stream().filter(t -> t.name().equals(name)).findFirst().orElseThrow();
+    return tool.handler().apply(context, mapper.readTree(args));
+  }
 
   @Test
   void missingScopeRemainsUnavailableForAllMemoryTools() {
-    when(client.isConfigured()).thenReturn(true);
-    for (ToolProvider provider :
-        List.of(
-            new MemorySaveAgentTool(client, null),
-            new MemoryUpdateAgentTool(client, null),
-            new MemoryDeleteAgentTool(client, null),
-            new MemoryGetAgentTool(client, null))) {
-      assertThat(provider.getTool().handler().apply(context, mapper.createObjectNode()))
-          .as(provider.getClass().getSimpleName())
+    var unavailable = new MemoryAgentTools(null).getTools();
+    assertThat(unavailable)
+        .extracting(AgentTool::name)
+        .containsExactly("memory_save", "memory_get", "memory_update", "memory_delete");
+    for (AgentTool tool : unavailable) {
+      assertThat(tool.handler().apply(context, mapper.createObjectNode()))
+          .as(tool.name())
           .isEqualTo("memory scope unavailable");
     }
-    verifyNoInteractions(scope);
   }
 
   @Test
   void saveQueuesSourceAndDoesNotClaimImmediateRetention() throws Exception {
-    when(client.isConfigured()).thenReturn(true);
     when(scope.primaryScope(context)).thenReturn(Optional.of("bank"));
     when(scope.save("bank", "Likes tea", message)).thenReturn("document");
-    String result =
-        new MemorySaveAgentTool(client, scope)
-            .getTool()
-            .handler()
-            .apply(context, mapper.readTree("{\"memory\":\"Likes tea\"}"));
-    assertThat(result).contains("queued", "document");
-    verify(client, never())
-        .retain(anyString(), anyString(), anyString(), anyString(), anyString(), any());
+    assertThat(call("memory_save", "{\"memory\":\" Likes tea \"}")).contains("queued", "document");
   }
 
   @Test
   void retrievalHasNoLegacyOrUnauthorizedFallback() throws Exception {
-    when(client.isConfigured()).thenReturn(true);
-    var retrieval = mock(AuthorizedMemoryRetrievalService.class);
-    when(scope.authorizedRetrievalService()).thenReturn(Optional.of(retrieval));
-    when(retrieval.search(context, "tea")).thenReturn(List.of());
-    assertThat(
-            new MemoryGetAgentTool(client, scope)
-                .getTool()
-                .handler()
-                .apply(context, mapper.readTree("{\"query\":\"tea\"}")))
-        .isEqualTo("not found");
-    verify(client, never()).recall(anyString(), anyString());
+    when(scope.search(context, "tea")).thenReturn(List.of());
+    assertThat(call("memory_get", "{}")).isEqualTo("not found");
+    verify(scope).search(context, "tea");
+    verifyNoMoreInteractions(scope);
   }
 
   @Test
-  void groupResultCarriesProvenanceAndReadOnlyStatus() throws Exception {
-    when(client.isConfigured()).thenReturn(true);
-    var retrieval = mock(AuthorizedMemoryRetrievalService.class);
-    when(scope.authorizedRetrievalService()).thenReturn(Optional.of(retrieval));
-    when(retrieval.search(context, "tea"))
+  void returnsOnlyAvailableProvenanceAndReadOnlyStatus() throws Exception {
+    when(scope.search(context, "tea"))
         .thenReturn(
             List.of(
                 new AuthorizedMemory(
-                    "artifact", "Meeting Saturday", "Planning", Instant.now(), true, null)));
-    var result =
-        mapper.readTree(
-            new MemoryGetAgentTool(client, scope)
-                .getTool()
-                .handler()
-                .apply(context, mapper.readTree("{\"query\":\"tea\"}")));
-    assertThat(result.at("/memories/0/read_only").asBoolean()).isTrue();
-    assertThat(result.at("/memories/0/source_group").asText()).isEqualTo("Planning");
-    assertThat(result.at("/memories/0/memory_id").isMissingNode()).isTrue();
+                    "artifact", "Meeting Saturday", "Planning", Instant.EPOCH, true, null),
+                new AuthorizedMemory(null, "Likes tea", null, null, false, "document")));
+    var result = mapper.readTree(call("memory_get", "{\"query\":\"tea\"}"));
+    assertThat(result)
+        .isEqualTo(
+            mapper.readTree(
+                """
+        {"memories":[
+          {"artifact_id":"artifact","memory":"Meeting Saturday","source_group":"Planning",
+            "occurred_at":"1970-01-01T00:00:00Z","read_only":true},
+          {"memory_id":"document","memory":"Likes tea","read_only":false}
+        ]}
+        """));
   }
 
   @Test
   void foreignAndCollectiveMemoryCannotBeMutated() throws Exception {
-    when(client.isConfigured()).thenReturn(true);
     when(scope.primaryScope(context)).thenReturn(Optional.of("bank"));
-    var args = mapper.readTree("{\"memory_id\":\"foreign\",\"memory\":\"new text\"}");
-    assertThat(new MemoryUpdateAgentTool(client, scope).getTool().handler().apply(context, args))
-        .contains("does not belong");
-    assertThat(
-            new MemoryDeleteAgentTool(client, scope)
-                .getTool()
-                .handler()
-                .apply(context, mapper.readTree("{\"memory_id\":\"foreign\"}")))
-        .contains("does not belong");
-    when(scope.isReadOnlyMemory("bank", "foreign")).thenReturn(true);
-    assertThat(
-            new MemoryDeleteAgentTool(client, scope)
-                .getTool()
-                .handler()
-                .apply(context, mapper.readTree("{\"memory_id\":\"foreign\"}")))
-        .contains("read-only");
+    String update = "{\"memory_id\":\"foreign\",\"memory\":\"new text\"}";
+    String delete = "{\"memory_id\":\"foreign\"}";
+    assertThat(call("memory_update", update)).contains("does not belong");
+    assertThat(call("memory_delete", delete)).contains("does not belong");
+    when(scope.isReadOnlyMemory("foreign")).thenReturn(true);
+    assertThat(call("memory_update", update)).contains("read-only");
+    assertThat(call("memory_delete", delete)).contains("read-only");
     verify(scope, never()).delete(anyString(), anyString());
     verify(scope, never()).update(anyString(), anyString(), anyString());
   }
 
   @Test
-  void disabledMemoryDoesNotRetrieve() throws Exception {
-    assertThat(
-            new MemoryGetAgentTool(client, scope)
-                .getTool()
-                .handler()
-                .apply(context, mapper.readTree("{}")))
-        .isEqualTo("not configured");
-    verifyNoInteractions(scope);
+  void updatesAndDeletesOnlyTheSelectedDocumentInItsCurrentBank() throws Exception {
+    when(scope.primaryScope(context)).thenReturn(Optional.of("bank"));
+    when(scope.ownsMemory("bank", "doc")).thenReturn(true);
+    when(scope.update("bank", "doc", "new text")).thenReturn(true);
+    when(scope.delete("bank", "doc")).thenReturn(true);
+    assertThat(call("memory_update", "{\"memory_id\":\"doc\"}")).isEqualTo("missing memory");
+    assertThat(call("memory_update", "{\"memory_id\":\"doc\",\"memory\":\" new text \"}"))
+        .startsWith("update queued");
+    assertThat(call("memory_delete", "{\"memory_id\":\"doc\"}")).contains("deletion queued");
+    verify(scope).delete("bank", "doc");
   }
 }

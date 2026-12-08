@@ -14,7 +14,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.client.reactive.MockClientHttpRequest;
 import org.springframework.mock.http.client.reactive.MockClientHttpResponse;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 
 class GiphyClientMappingTest {
@@ -135,15 +134,8 @@ class GiphyClientMappingTest {
   }
 
   private List<GiphyGif> search(String json) {
-    GiphyClient client = new GiphyClient("test-key", "https://giphy.invalid/v1", mapper);
-    WebClient configuredClient = (WebClient) ReflectionTestUtils.getField(client, "webClient");
-    assertThat(configuredClient).isNotNull();
-    // Keep the production codecs and replace only the transport; no network requests are sent.
-    ReflectionTestUtils.setField(
-        client,
-        "webClient",
-        configuredClient
-            .mutate()
+    var builder =
+        WebClient.builder()
             .clientConnector(
                 (method, uri, requestCallback) -> {
                   MockClientHttpResponse response = new MockClientHttpResponse(HttpStatus.OK);
@@ -152,8 +144,8 @@ class GiphyClientMappingTest {
                   return requestCallback
                       .apply(new MockClientHttpRequest(method, uri))
                       .thenReturn(response);
-                })
-            .build());
-    return client.searchGifs("query", 5, null, "en");
+                });
+    return new GiphyClient("test-key", "https://giphy.invalid/v1", mapper, builder)
+        .searchGifs("query", 5, null, "en");
   }
 }

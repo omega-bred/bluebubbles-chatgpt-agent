@@ -2,9 +2,11 @@ package io.breland.bbagent.server.ratelimit;
 
 import io.breland.bbagent.server.agent.persistence.ratelimit.AppRateLimitUsageEntity;
 import io.breland.bbagent.server.agent.persistence.ratelimit.AppRateLimitUsageRepository;
+import io.breland.bbagent.server.agent.persistence.ratelimit.AppRateLimitUsageRepository.AccountUsage;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -12,12 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
 
 @Service
+@RequiredArgsConstructor
 public class RateLimitService {
   private final AppRateLimitUsageRepository repository;
-
-  public RateLimitService(AppRateLimitUsageRepository repository) {
-    this.repository = repository;
-  }
 
   @Transactional(readOnly = true)
   public RateLimitStatus check(RateLimitPolicy policy) {
@@ -28,7 +27,7 @@ public class RateLimitService {
                 policy.limitKey(), policy.scopeType(), policy.scopeKey(), policy.windowStart())
             .map(AppRateLimitUsageEntity::getAmount)
             .orElse(0L);
-    return status(policy, used);
+    return policy.status(used);
   }
 
   @Transactional
@@ -42,19 +41,20 @@ public class RateLimitService {
             .orElseGet(() -> createUsage(policy));
     long current = usage.getAmount();
     if (current + amount > policy.limit()) {
-      return new RateLimitDecision(status(policy, current), false, amount);
+      return new RateLimitDecision(policy.status(current), false, amount);
     }
     usage.setAmount(current + amount);
     usage.setUpdatedAt(Instant.now());
     repository.save(usage);
-    return new RateLimitDecision(status(policy, usage.getAmount()), true, amount);
+    return new RateLimitDecision(policy.status(usage.getAmount()), true, amount);
   }
 
   @Transactional(readOnly = true)
-  public List<AppRateLimitUsageEntity> findUsageForWindow(
+  public List<AccountUsage> findAccountUsageForWindow(
       String limitKey, String scopeType, Instant windowStart, int maxRows) {
     int size = Math.clamp(maxRows, 1, 500);
-    return repository.findUsageForWindow(limitKey, scopeType, windowStart, PageRequest.of(0, size));
+    return repository.findAccountUsageForWindow(
+        limitKey, scopeType, windowStart, PageRequest.of(0, size));
   }
 
   private AppRateLimitUsageEntity createUsage(RateLimitPolicy policy) {
@@ -70,18 +70,6 @@ public class RateLimitService {
             0L,
             now,
             now));
-  }
-
-  private RateLimitStatus status(RateLimitPolicy policy, long used) {
-    return new RateLimitStatus(
-        policy.limitKey(),
-        policy.limitLabel(),
-        policy.scopeType(),
-        policy.scopeKey(),
-        used,
-        policy.limit(),
-        policy.windowStart(),
-        policy.windowEnd());
   }
 
   private void validatePolicy(RateLimitPolicy policy) {

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.breland.bbagent.generated.model.AdminBucketModelStats;
+import io.breland.bbagent.generated.model.AdminStatsPeriod.BucketSizeEnum;
 import io.breland.bbagent.generated.model.AdminStatsResponse;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.account.AgentAccountResolver;
@@ -18,6 +19,7 @@ import io.breland.bbagent.server.metrics.AgentToolMetricEvent;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,7 +60,9 @@ class AdminStatsServiceTest {
     assertEquals(2, stats.getSenders().size());
     assertEquals(2L, stats.getSenders().get(0).getMessageCount());
     assertEquals(2.0 / 3.0, stats.getSenders().get(0).getPercentage(), 0.0001);
-    assertEquals(12, stats.getSenders().get(0).getAccountBucket().length());
+    String aliceHash = DigestUtils.sha256Hex(alice.getAccountId());
+    assertEquals(aliceHash, stats.getSenders().getFirst().getAccountKeyHash());
+    assertEquals(aliceHash.substring(0, 12), stats.getSenders().getFirst().getAccountBucket());
     assertFalse(stats.getSenders().get(0).getModels().isEmpty());
     assertTrue(
         stats.getModels().stream()
@@ -70,6 +74,24 @@ class AdminStatsServiceTest {
                 model -> ModelAccessService.STANDARD_MODEL_LABEL.equals(model.getModelLabel())));
     assertEquals(
         3L, stats.getTimeline().stream().mapToLong(bucket -> bucket.getMessageCount()).sum());
+  }
+
+  @Test
+  void usesUtcBoundariesIncludingEmptyDaysBeyondTheHourlyWindow() {
+    Instant from = Instant.parse("2026-09-24T12:30:00Z");
+    Instant cutoff = from.plus(java.time.Duration.ofDays(2));
+    assertEquals(
+        BucketSizeEnum.HOUR,
+        adminStatsService.getStatistics(from, cutoff).getPeriod().getBucketSize());
+    AdminStatsResponse daily = adminStatsService.getStatistics(from, cutoff.plusSeconds(1));
+    assertEquals(BucketSizeEnum.DAY, daily.getPeriod().getBucketSize());
+    assertEquals(3, daily.getTimeline().size());
+    assertEquals(
+        Instant.parse("2026-09-24T00:00:00Z"),
+        daily.getTimeline().getFirst().getBucketStart().toInstant());
+    assertEquals(
+        Instant.parse("2026-09-27T00:00:00Z"),
+        daily.getTimeline().getLast().getBucketEnd().toInstant());
   }
 
   @Test

@@ -384,6 +384,20 @@ The full suite includes live-network integration coverage. If
 changed external address data, rerun focused tests for the feature under review and treat that as an
 ambient live-service failure.
 
+To run the local suite without live service calls or 1Password prompts, use
+
+```bash
+CI=true nix develop --command ./gradlew test -PskipLiveTests=true
+```
+
+Tag tests that call external services with `@Tag("live")`. Tests against local HTTP fixtures and H2
+stay in the local suite.
+
+On macOS, the two BlueBubbles tests that modify a live conversation require a disposable group.
+Setting `BBAGENT_MUTABLE_TEST_GROUP_GUID` enables the test that replaces its name with a random UUID.
+Also setting `BBAGENT_TEST_GROUP_ICON` to a local image path enables the test that replaces its icon.
+Both changes persist. Leave these variables unset for normal development.
+
 Useful focused checks for recent billing/contact/admin work:
 
 ```bash
