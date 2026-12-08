@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 
 public final class AgentAccountIdentifiers {
   public static final String IMESSAGE_EMAIL = "imessage_email";
@@ -18,63 +19,43 @@ public final class AgentAccountIdentifiers {
 
   public static Optional<NormalizedIdentifier> normalizeMessageIdentity(
       String transport, String identifier) {
-    if (identifier == null) {
-      return Optional.empty();
-    }
-    String clean = stripAddressScheme(identifier).trim().toLowerCase(Locale.ROOT);
+    String clean = cleanIdentifier(identifier);
     if (clean.isBlank()) {
       return Optional.empty();
     }
-    String transportKey =
-        transport == null || transport.isBlank()
-            ? IncomingMessage.TRANSPORT_BLUEBUBBLES
-            : transport.trim().toLowerCase(Locale.ROOT);
-    if (IncomingMessage.TRANSPORT_LXMF.equalsIgnoreCase(transportKey)) {
-      String value = compact(clean);
-      return Optional.of(new NormalizedIdentifier(LXMF_ADDRESS, value, value));
+    if (IncomingMessage.TRANSPORT_LXMF.equalsIgnoreCase(StringUtils.trim(transport))) {
+      return Optional.of(new NormalizedIdentifier(LXMF_ADDRESS, compact(clean)));
     }
-    return normalizeIMessage(clean);
+    if (!clean.contains("@")) {
+      var phone = normalizePhone(clean);
+      if (phone.isPresent()) return phone;
+    }
+    return Optional.of(new NormalizedIdentifier(IMESSAGE_EMAIL, compact(clean)));
   }
 
   public static Optional<NormalizedIdentifier> normalizeByType(String type, String identifier) {
-    if (type == null || identifier == null) {
-      return Optional.empty();
-    }
-    String clean = stripAddressScheme(identifier).trim().toLowerCase(Locale.ROOT);
-    if (clean.isBlank()) {
+    String clean = cleanIdentifier(identifier);
+    if (type == null || clean.isBlank()) {
       return Optional.empty();
     }
     return switch (type) {
       case IMESSAGE_EMAIL, LXMF_ADDRESS ->
-          Optional.of(new NormalizedIdentifier(type, compact(clean), compact(clean)));
-      case IMESSAGE_PHONE ->
-          normalizePhone(clean).map(value -> new NormalizedIdentifier(type, value, value));
+          Optional.of(new NormalizedIdentifier(type, compact(clean)));
+      case IMESSAGE_PHONE -> normalizePhone(clean);
       default -> Optional.empty();
     };
   }
 
-  private static Optional<NormalizedIdentifier> normalizeIMessage(String clean) {
-    if (clean.contains("@")) {
-      String value = compact(clean);
-      return Optional.of(new NormalizedIdentifier(IMESSAGE_EMAIL, value, value));
-    }
-    Optional<String> phone = normalizePhone(clean);
-    if (phone.isPresent()) {
-      return Optional.of(new NormalizedIdentifier(IMESSAGE_PHONE, phone.get(), phone.get()));
-    }
-    String value = compact(clean);
-    return Optional.of(new NormalizedIdentifier(IMESSAGE_EMAIL, value, value));
+  private static String cleanIdentifier(String value) {
+    return StringUtils.trimToEmpty(stripAddressScheme(value)).toLowerCase(Locale.ROOT);
   }
 
   public static boolean equivalent(String left, String right) {
     Optional<NormalizedIdentifier> normalizedLeft =
         normalizeMessageIdentity(IncomingMessage.TRANSPORT_BLUEBUBBLES, left);
-    Optional<NormalizedIdentifier> normalizedRight =
-        normalizeMessageIdentity(IncomingMessage.TRANSPORT_BLUEBUBBLES, right);
     return normalizedLeft.isPresent()
-        && normalizedRight.isPresent()
-        && normalizedLeft.get().type().equals(normalizedRight.get().type())
-        && normalizedLeft.get().value().equals(normalizedRight.get().value());
+        && normalizedLeft.equals(
+            normalizeMessageIdentity(IncomingMessage.TRANSPORT_BLUEBUBBLES, right));
   }
 
   public static String stripAddressScheme(String value) {
@@ -82,31 +63,25 @@ public final class AgentAccountIdentifiers {
       return null;
     }
     String clean = value.trim();
-    String withoutMailto = StringUtils.removeStartIgnoreCase(clean, "mailto:");
+    String withoutMailto = Strings.CI.removeStart(clean, "mailto:");
     if (!withoutMailto.equals(clean)) {
       return withoutMailto;
     }
-    return StringUtils.removeStartIgnoreCase(clean, "tel:");
+    return Strings.CI.removeStart(clean, "tel:");
   }
 
-  private static Optional<String> normalizePhone(String value) {
-    String trimmed = value == null ? "" : value.trim();
-    String digits = NON_DIGITS.matcher(trimmed).replaceAll("");
+  private static Optional<NormalizedIdentifier> normalizePhone(String value) {
+    String digits = NON_DIGITS.matcher(value).replaceAll("");
     if (digits.length() < 7) {
       return Optional.empty();
     }
-    if (digits.length() == 10) {
-      return Optional.of("+1" + digits);
-    }
-    if (digits.length() == 11 && digits.startsWith("1")) {
-      return Optional.of("+" + digits);
-    }
-    return Optional.of("+" + digits);
+    String prefix = digits.length() == 10 ? "+1" : "+";
+    return Optional.of(new NormalizedIdentifier(IMESSAGE_PHONE, prefix + digits));
   }
 
   private static String compact(String value) {
-    return WHITESPACE.matcher(value == null ? "" : value.trim()).replaceAll("");
+    return WHITESPACE.matcher(value).replaceAll("");
   }
 
-  public record NormalizedIdentifier(String type, String value, String displayValue) {}
+  public record NormalizedIdentifier(String type, String value) {}
 }

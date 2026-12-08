@@ -37,7 +37,7 @@ class MemoryScopeResolverTest {
 
   @Test
   void groupUsesOnlyVerifiedExactAudience() {
-    var context = context(true, "alice", "account-1");
+    var context = spy(context(true, "alice", "account-1"));
     when(store.findEnabledConversationId("bluebubbles", "chat"))
         .thenReturn(Optional.of("conversation"));
     when(memberships.refreshGroupMembership("conversation"))
@@ -45,6 +45,7 @@ class MemoryScopeResolverTest {
     when(memories.groupBank("conversation", Set.of("account-1", "account-2")))
         .thenReturn("group-bank");
     assertThat(resolver.primaryScope(context)).contains("group-bank");
+    verify(context).canonicalAccountId();
     verify(memories, never()).personalBank(anyString());
   }
 

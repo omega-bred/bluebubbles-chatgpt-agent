@@ -9,6 +9,8 @@ import io.breland.bbagent.server.agent.ConversationState;
 import io.breland.bbagent.server.agent.ConversationStateStore;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.profile.AgentProfile;
+import java.time.Instant;
+import java.util.List;
 import org.springframework.lang.Nullable;
 
 public final class ToolContextFixture {
@@ -21,6 +23,21 @@ public final class ToolContextFixture {
 
   private ToolContextFixture(IncomingMessage message) {
     this.message = message;
+  }
+
+  public static IncomingMessage message(String chatGuid, String text) {
+    return new IncomingMessage(
+        chatGuid,
+        "msg-1",
+        null,
+        text,
+        false,
+        "iMessage",
+        "Alice",
+        false,
+        Instant.EPOCH,
+        List.of(),
+        false);
   }
 
   public static ToolContextFixture with(IncomingMessage message) {

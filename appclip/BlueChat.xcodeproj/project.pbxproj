@@ -11,6 +11,9 @@
 		AA0000010000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000002 /* ContentView.swift */; };
 		AA0000010000000000000011 /* BlueChatClipApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000011 /* BlueChatClipApp.swift */; };
 		AA0000010000000000000012 /* ClipRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000012 /* ClipRootView.swift */; };
+		AA0000010000000000000019 /* ClipViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000019 /* ClipViewModel.swift */; };
+		AA0000010000000000000020 /* ConversationSettingsPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000020 /* ConversationSettingsPanels.swift */; };
+		AA0000010000000000000021 /* UsagePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000021 /* UsagePanel.swift */; };
 		AA0000010000000000000016 /* GeneratedAPIConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000018 /* GeneratedAPIConfiguration.swift */; };
 		AA00000100000000000000C1 /* BlueChatClip.app in Embed App Clips */ = {isa = PBXBuildFile; fileRef = AA00000200000000000000A2 /* BlueChatClip.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		AA00000100000000000000D1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA00000200000000000000D1 /* Assets.xcassets */; };
@@ -66,6 +69,9 @@
 		AA0000020000000000000004 /* BlueChat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BlueChat.entitlements; sourceTree = "<group>"; };
 		AA0000020000000000000011 /* BlueChatClipApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlueChatClipApp.swift; sourceTree = "<group>"; };
 		AA0000020000000000000012 /* ClipRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipRootView.swift; sourceTree = "<group>"; };
+		AA0000020000000000000019 /* ClipViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipViewModel.swift; sourceTree = "<group>"; };
+		AA0000020000000000000020 /* ConversationSettingsPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSettingsPanels.swift; sourceTree = "<group>"; };
+		AA0000020000000000000021 /* UsagePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsagePanel.swift; sourceTree = "<group>"; };
 		AA0000020000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000020000000000000017 /* BlueChatClip.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BlueChatClip.entitlements; sourceTree = "<group>"; };
 		AA0000020000000000000018 /* GeneratedAPIConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedAPIConfiguration.swift; sourceTree = "<group>"; };
@@ -123,6 +129,9 @@
 			children = (
 				AA0000020000000000000011 /* BlueChatClipApp.swift */,
 				AA0000020000000000000012 /* ClipRootView.swift */,
+				AA0000020000000000000019 /* ClipViewModel.swift */,
+				AA0000020000000000000020 /* ConversationSettingsPanels.swift */,
+				AA0000020000000000000021 /* UsagePanel.swift */,
 				AA0000020000000000000018 /* GeneratedAPIConfiguration.swift */,
 				AA00000200000000000000D2 /* Assets.xcassets */,
 				AA0000020000000000000016 /* Info.plist */,
@@ -263,6 +272,9 @@
 			files = (
 				AA0000010000000000000011 /* BlueChatClipApp.swift in Sources */,
 				AA0000010000000000000012 /* ClipRootView.swift in Sources */,
+				AA0000010000000000000019 /* ClipViewModel.swift in Sources */,
+				AA0000010000000000000020 /* ConversationSettingsPanels.swift in Sources */,
+				AA0000010000000000000021 /* UsagePanel.swift in Sources */,
 				AA0000010000000000000016 /* GeneratedAPIConfiguration.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

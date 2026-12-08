@@ -1,6 +1,7 @@
 package io.breland.bbagent.server.agent.account;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.breland.bbagent.server.agent.IncomingMessage;
@@ -38,6 +39,20 @@ class AgentAccountIdentifiersTest {
 
     assertEquals(AgentAccountIdentifiers.LXMF_ADDRESS, normalized.type());
     assertEquals("abc123", normalized.value());
-    assertTrue(AgentAccountIdentifiers.equivalent("+1 555 123 4567", "5551234567"));
+  }
+
+  @Test
+  void comparesOnlyResolvedIdentitiesAndKeepsExplicitPhoneParsingStrict() {
+    assertTrue(AgentAccountIdentifiers.equivalent("tel:+1 555 123 4567", "5551234567"));
+    assertTrue(
+        AgentAccountIdentifiers.equivalent("MAILTO: 1234567@Example.COM", "1234567@example.com"));
+    assertFalse(AgentAccountIdentifiers.equivalent(" ", null));
+    assertFalse(AgentAccountIdentifiers.equivalent("1234567@example.com", "1234567"));
+    assertTrue(
+        AgentAccountIdentifiers.normalizeByType(AgentAccountIdentifiers.IMESSAGE_PHONE, "123")
+            .isEmpty());
+    assertEquals(
+        AgentAccountIdentifiers.IMESSAGE_EMAIL,
+        AgentAccountIdentifiers.normalizeMessageIdentity(null, "123").orElseThrow().type());
   }
 }

@@ -8,6 +8,7 @@ import io.breland.bbagent.generated.model.ConversationSettingsUpdateResponse;
 import io.breland.bbagent.server.appclip.AppClipSessionService;
 import io.breland.bbagent.server.conversation.ConversationSettingsService;
 import io.breland.bbagent.server.website.WebsiteAccountService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,12 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("${openapi.blueBubblesChatGPTAgentOpenAPISpec.base-path:}")
+@RequiredArgsConstructor
 public class ConversationSettingsController {
   private final ConversationSettingsService settingsService;
-
-  public ConversationSettingsController(ConversationSettingsService settingsService) {
-    this.settingsService = settingsService;
-  }
 
   @GetMapping(
       path = "/api/v1/conversationSettings/get.conversationSettings",

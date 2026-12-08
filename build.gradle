@@ -17,20 +17,11 @@ var grp = 'io.breland.bbagent'
 // Keep HttpClient 5.6.5 paired with its upstream HttpCore release.
 ext['httpcore5.version'] = '5.4.4'
 
-// Provide secrets from 1Password to forked JVMs (tests, bootRun)
-// Strategy per secret:
-// 1) If env VAR is present (local or CI), use it
-// 2) If not present and NOT CI, try to read from 1Password via `op read <ref>`
-// 3) Otherwise, let Spring fall back to defaults in application.properties
-//
-// To add more secrets, extend `opSecretMappings` below:
-//   "op://vault/item/field" : "SYS_PROPERTY_NAME"
-// The property name is also used as the environment variable name.
-
+// Environment variables take precedence. Outside CI, try 1Password before Spring defaults.
+// Each entry maps a secret reference to its environment variable and JVM property.
 def isCi = System.getenv('CI') != null
 
 def opSecretMappings = [
-    // Example: "op://MyVault/my-item/password": "MY_SERVICE_PASSWORD",
     "op://Kubernetes/openai-bluebubbles-chatgpt-agent-api-key/litellm-api-key": "OPENAI_API_KEY",
     "op://Kubernetes/openai-bluebubbles-chatgpt-agent-api-key/base-url":"OPENAI_BASE_URL",
     "op://Kubernetes/BlueBubbles/password": "BLUEBUBBLES_PASSWORD",
@@ -60,82 +51,39 @@ if (System.getenv('GAYODEX_BLUECHAT_ENABLED') == 'true') {
     opSecretMappings['op://Kubernetes/gayodex-bluechat/token'] = 'GAYODEX_BLUECHAT_TOKEN'
 }
 
-
 def resolveSecret = { String propName, String opRef ->
-    def fromEnv = System.getenv(propName)
-    if (fromEnv && fromEnv.trim()) {
-        println "🔑 Using ${propName} from environment${isCi ? ' (CI)' : ''}"
-        return fromEnv.trim()
-    }
-    if (isCi) {
-        println "ℹ️ CI detected and no ${propName} in env; will rely on application fallback"
-        return null
-    }
+    def fromEnv = System.getenv(propName)?.trim()
+    if (fromEnv || isCi) return fromEnv
+
     try {
-        def cmd = "op read ${opRef}"
-        def proc = ["bash", "-c", cmd].execute()
-        def out = new StringBuffer()
-        def err = new StringBuffer()
-        proc.consumeProcessOutput(out, err)
-        proc.waitFor()
-        def value = out.toString().trim()
-        if (proc.exitValue() == 0 && value) {
-            println "🔑 Loaded ${propName} from 1Password (${opRef})"
-            return value
-        } else {
-            println "⚠️ Failed to read ${propName} from 1Password (${opRef}); exit=${proc.exitValue()} stderr=${err.toString().trim()}"
-            return null
-        }
-    } catch (Exception e) {
-        println "⚠️ Could not load ${propName} from 1Password: ${e.message}"
-        return null
+        def process = ['op', 'read', opRef].execute()
+        def output = new StringBuffer()
+        process.waitForProcessOutput(output, new StringBuffer())
+        def value = output.toString().trim()
+        if (process.exitValue() == 0 && value) return value
+        logger.warn("Could not read ${propName} from 1Password (exit ${process.exitValue()})")
+    } catch (IOException ignored) {
+        logger.warn("Could not run 1Password CLI to read ${propName}")
     }
+    return null
 }
 
-def resolveAllSecrets = {
-    def result = [:]
+def injectSecrets = { task ->
     opSecretMappings.each { opRef, propName ->
-        def v = resolveSecret(propName, opRef)
-        if (v) {
-            result[propName] = v
-        } else {
-            // log a gentle note so users know fallback will apply
-            println "ℹ️ No value available for ${propName}; application may use its configured default"
+        def value = resolveSecret(propName, opRef)
+        if (value) {
+            task.systemProperty(propName, value)
+            task.environment(propName, value)
         }
     }
-    return result
 }
 
-// Inject into all Test tasks
 tasks.withType(Test).configureEach {
-    doFirst {
-        def secrets = resolveAllSecrets()
-        if (!secrets.isEmpty()) {
-            secrets.each { propName, value ->
-                // make available to Spring via both system properties and env var
-                systemProperty propName, value
-                environment propName, value
-                println "🔑 ${propName} injected into test task ${name}"
-            }
-        }
-    }
-}
-
-// Also inject into bootRun (local app run)
-tasks.matching { it.name == 'bootRun' }.configureEach {
-    doFirst {
-        def secrets = resolveAllSecrets()
-        if (!secrets.isEmpty()) {
-            secrets.each { propName, value ->
-                systemProperty propName, value
-                environment propName, value
-                println "🔑 ${propName} injected into bootRun"
-            }
-        }
-    }
+    doFirst(injectSecrets)
 }
 
 bootRun {
+    doFirst(injectSecrets)
     jvmArgs = [
             "--add-opens=java.base/java.lang=ALL-UNNAMED",
             "--add-opens=java.base/java.nio.charset=ALL-UNNAMED"
@@ -152,18 +100,10 @@ springBoot {
 	mainClass = grp + ".server.BBChatGptAgentApplication"
 }
 
-def npmPath = System.getenv('NPM_PATH') ?: ['bash', 'zsh']
-        .collect { shell ->
-            try {
-                def proc = ["${shell}", "-c", "which npm"].execute()
-                def output = proc.text.trim()
-                proc.waitFor()
-                return (proc.exitValue() == 0 && output) ? output : null
-            } catch (ignored) {
-                null
-            }
-        }
-        .find { it } ?: "${System.getProperty('user.home')}/.nvm/versions/node/v24.15.0/bin/npm"
+def npmPath = System.getenv('NPM_PATH') ?: System.getenv('PATH')?.tokenize(File.pathSeparator)?.findResult { dir ->
+    def npm = new File(dir, 'npm')
+    npm.isFile() && npm.canExecute() ? npm.absolutePath : null
+} ?: "${System.getProperty('user.home')}/.nvm/versions/node/v24.15.0/bin/npm"
 
 def isTruthy = { value ->
     value != null && ['1', 'true', 'yes', 'on'].contains(value.toString().toLowerCase(Locale.ROOT))
@@ -228,8 +168,6 @@ dependencies {
 
 	implementation("org.springframework.boot:spring-boot-starter-security")
 	implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
-//	implementation 'com.juliusyolo:endpoint-security-clerk-spring-boot-starter:1.0.2-RELEASE'
-//	implementation 'com.clerk:backend-api:3.1.0'
 
     // auth components
     implementation 'dev.openfga:openfga-sdk:0.9.11'
@@ -300,9 +238,13 @@ dependencies {
     implementation "com.fasterxml.jackson.datatype:jackson-datatype-jsr310"
 }
 
+def skipLiveTests = isTruthy(findProperty('skipLiveTests'))
+
 tasks.named('test') {
-	useJUnitPlatform()
-	jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED'
+    useJUnitPlatform {
+        if (skipLiveTests) excludeTags 'live'
+    }
+    jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED'
 }
 
 // Keep production migration checksums intact while adapting the legacy CTE/MERGE
@@ -655,60 +597,49 @@ tasks.register('npmBuildClient', Exec) {
 	outputs.dir("$buildDir/typescript-client-generated/dist/esm")
 }
 
-// --- copy the JS into Spring’s static resources -----------------------------
-tasks.register('copyGeneratedClient', Copy) {
-        dependsOn tasks.npmBuildClient          // make sure dist exists first
-
-        // use a Provider from the layout API so evaluation happens after npmBuildClient
-        from(layout.buildDirectory.dir("typescript-client-generated/dist/esm"))
-        into("src/main/resources/static/client")
-
-        include '**/*.js'
-        include '**/*.d.ts'
-}
-
-tasks.register('copyClientToFrontend', Copy) {
+[
+    copyGeneratedClient: 'src/main/resources/static/client',
+    copyClientToFrontend: 'frontend/src/client'
+].each { taskName, destination ->
+    tasks.register(taskName, Copy) {
         dependsOn tasks.npmBuildClient
-        from(layout.buildDirectory.dir("typescript-client-generated/dist/esm"))
-        into("frontend/src/client")
-        include '**/*.js'
-        include '**/*.d.ts'
+        from(layout.buildDirectory.dir('typescript-client-generated/dist/esm'))
+        into(destination)
+        include '**/*.js', '**/*.d.ts'
+    }
 }
 
-// --- frontend React app ----------------------------------------------------
+def frontendManifests = files('frontend/package.json', 'frontend/package-lock.json')
+
 tasks.register('npmInstallFrontend', Exec) {
-        workingDir "${projectDir}/frontend"
-        commandLine npmPath, "install"
-        onlyIf { !useNixNodeModules }
-        inputs.file("${projectDir}/frontend/package.json")
-        outputs.dir("${projectDir}/frontend/node_modules")
+    workingDir 'frontend'
+    commandLine npmPath, 'install'
+    onlyIf { !useNixNodeModules }
+    inputs.files(frontendManifests)
+    outputs.dir('frontend/node_modules')
 }
 
 tasks.register('npmBuildFrontend', Exec) {
-        dependsOn tasks.npmInstallFrontend
-        dependsOn tasks.copyClientToFrontend
-        workingDir "${projectDir}/frontend"
-        commandLine npmPath, "run", "build"
-        doFirst {
-                requireNodeModules("${projectDir}/frontend/node_modules")
-        }
-        inputs.dir("${projectDir}/frontend/src")
-        inputs.dir("${projectDir}/frontend/plugins")
-        inputs.file("${projectDir}/frontend/index.html")
-        inputs.file("${projectDir}/frontend/package.json")
-        inputs.file("${projectDir}/frontend/package-lock.json")
-        inputs.file("${projectDir}/frontend/postcss.config.js")
-        inputs.file("${projectDir}/frontend/tailwind.config.js")
-        inputs.file("${projectDir}/frontend/tsconfig.json")
-        inputs.file("${projectDir}/frontend/tsconfig.node.json")
-        inputs.file("${projectDir}/frontend/vite.config.ts")
-        outputs.dir("${projectDir}/frontend/dist")
+    dependsOn tasks.npmInstallFrontend, tasks.copyClientToFrontend
+    workingDir 'frontend'
+    commandLine npmPath, 'run', 'build'
+    doFirst {
+        requireNodeModules('frontend/node_modules')
+    }
+
+    inputs.files(frontendManifests)
+    inputs.files(fileTree('frontend') {
+        include 'src/**', 'plugins/**', 'public/**', 'index.html'
+        include 'postcss.config.js', 'tailwind.config.js', 'tsconfig.json', 'vite.config.ts'
+    })
+    inputs.dir('images') // LandingPage imports screenshots from the repository root.
+    outputs.dir('frontend/dist')
 }
 
 tasks.register('copyFrontend', Copy) {
-        dependsOn tasks.npmBuildFrontend
-        from("${projectDir}/frontend/dist")
-        into("src/main/resources/static")
+    dependsOn tasks.npmBuildFrontend
+    from('frontend/dist')
+    into('src/main/resources/static')
 }
 
 tasks.named('processResources') {

@@ -2,8 +2,10 @@ package io.breland.bbagent.server.agent.tools;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openai.models.responses.ResponseFunctionCallOutputItem;
+import com.openai.models.responses.ResponseInputImageContent;
 import io.breland.bbagent.server.agent.AgentOutboundService;
 import io.breland.bbagent.server.agent.AgentWorkflowContext;
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.ConversationState;
 import io.breland.bbagent.server.agent.ConversationStateStore;
 import io.breland.bbagent.server.agent.IncomingMessage;
@@ -11,6 +13,8 @@ import io.breland.bbagent.server.agent.OutboundDeliveryStore;
 import io.breland.bbagent.server.agent.profile.AgentProfile;
 import io.breland.bbagent.server.agent.profile.AssistantResponsiveness;
 import io.breland.bbagent.server.agent.transport.OutgoingTextMessage;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
@@ -18,8 +22,9 @@ import org.springframework.lang.Nullable;
 
 @RequiredArgsConstructor
 public class ToolContext {
-  private final java.util.List<ResponseFunctionCallOutputItem> modelContent =
-      new java.util.ArrayList<>();
+  public static final String OUTDATED_WORKFLOW = "skipped: outdated workflow";
+
+  private final List<ResponseFunctionCallOutputItem> modelContent = new ArrayList<>();
   private final AgentOutboundService outboundService;
   private final ConversationStateStore conversationStateStore;
   private final ObjectMapper objectMapper;
@@ -32,12 +37,15 @@ public class ToolContext {
   }
 
   /** Binary content for the model, separate from the text result and its truncation budget. */
-  public void addModelContent(ResponseFunctionCallOutputItem content) {
-    modelContent.add(content);
+  public void addModelImage(ChatImage image) {
+    String url = "data:" + image.mimeType() + ";base64," + image.base64();
+    modelContent.add(
+        ResponseFunctionCallOutputItem.ofInputImage(
+            ResponseInputImageContent.builder().imageUrl(url).build()));
   }
 
-  public java.util.List<ResponseFunctionCallOutputItem> modelContent() {
-    return java.util.List.copyOf(modelContent);
+  public List<ResponseFunctionCallOutputItem> modelContent() {
+    return List.copyOf(modelContent);
   }
 
   public ConversationState getConversationState(String chatGuid) {
@@ -52,7 +60,7 @@ public class ToolContext {
     if (profile == null) {
       return message == null ? null : message.sender();
     }
-    java.util.Optional<String> accountId = profile.resolveOrCreateAccountId(message);
+    Optional<String> accountId = profile.resolveOrCreateAccountId(message);
     return accountId.orElse(message == null ? null : message.sender());
   }
 

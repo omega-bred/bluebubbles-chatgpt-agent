@@ -27,6 +27,7 @@ import io.breland.bbagent.generated.bluebubblesclient.model.Contact;
 import io.breland.bbagent.generated.bluebubblesclient.model.FindMyFriendLocation;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import io.breland.bbagent.server.agent.transport.bb.BlueBubblesContactIdentity;
+import io.breland.bbagent.server.agent.transport.bb.TemporaryAttachment;
 import io.breland.bbagent.server.metrics.OperationalMetricsService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.netty.buffer.PooledByteBufAllocator;
@@ -39,6 +40,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -289,19 +291,47 @@ class BBHttpClientWrapperTest {
               5,
               new ObjectMapper(),
               null);
-      Path image = wrapper.getImageAttachment("fixture");
-      Path file = wrapper.getAttachment("fixture");
-      try {
+      try (var image = new TemporaryAttachment(wrapper.getImageAttachment("fixture"));
+          var file = new TemporaryAttachment(wrapper.getAttachment("fixture"))) {
+        assertThat(Files.readAllBytes(image.path())).containsExactly(1, 2, 3);
+        assertThat(Files.readAllBytes(file.path())).containsExactly(1, 2, 3);
         assertThat(queries.get(0))
             .contains("original=0", "width=1024", "quality=good")
             .doesNotContain("height=");
         assertThat(queries.get(1))
             .contains("original=0")
             .doesNotContain("width=", "height=", "quality=");
-      } finally {
-        java.nio.file.Files.deleteIfExists(image);
-        java.nio.file.Files.deleteIfExists(file);
       }
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void failedDownloadDeletesItsTemporaryFile(@TempDir Path directory) throws IOException {
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/attachment/missing/download",
+        exchange -> {
+          exchange.sendResponseHeaders(500, -1);
+          exchange.close();
+        });
+    server.start();
+    Path path = Files.createFile(directory.resolve("partial.bin"));
+    try (var files = Mockito.mockStatic(TemporaryAttachment.class)) {
+      files
+          .when(() -> TemporaryAttachment.create(anyString(), anyString()))
+          .thenReturn(new TemporaryAttachment(path));
+      var wrapper =
+          new BBHttpClientWrapper(
+              "http://127.0.0.1:" + server.getAddress().getPort(),
+              "pw",
+              5,
+              new ObjectMapper(),
+              null);
+
+      assertThrows(RuntimeException.class, () -> wrapper.getAttachment("missing"));
+      assertThat(path).doesNotExist();
     } finally {
       server.stop(0);
     }

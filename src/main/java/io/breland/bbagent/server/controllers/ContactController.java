@@ -5,6 +5,7 @@ import io.breland.bbagent.generated.model.ContactMessageRequest;
 import io.breland.bbagent.generated.model.ContactMessageResponse;
 import io.breland.bbagent.server.contact.ContactService;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,12 +18,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("${openapi.blueBubblesChatGPTAgentOpenAPISpec.base-path:}")
+@RequiredArgsConstructor
 public class ContactController {
   private final ContactService contactService;
-
-  public ContactController(ContactService contactService) {
-    this.contactService = contactService;
-  }
 
   @GetMapping(
       path = "/api/v1/contact/get.contactConfig",

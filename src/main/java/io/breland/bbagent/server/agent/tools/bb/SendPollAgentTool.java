@@ -17,9 +17,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 
 @lombok.extern.slf4j.Slf4j
+@RequiredArgsConstructor
 public class SendPollAgentTool implements ToolProvider {
 
   public static final String TOOL_NAME = "send_poll";
@@ -35,10 +37,6 @@ public class SendPollAgentTool implements ToolProvider {
       CacheBuilder.newBuilder().expireAfterWrite(Duration.ofHours(1)).maximumSize(10_000).build();
 
   private record PollRequestKey(String chatGuid, String messageGuid) {}
-
-  public SendPollAgentTool(BBHttpClientWrapper bbHttpClientWrapper) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-  }
 
   @Schema(description = "Send an iMessage poll in the current BlueChat conversation.")
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -153,7 +151,7 @@ public class SendPollAgentTool implements ToolProvider {
   }
 
   private static List<BBHttpClientWrapper.PollSendOption> pollOptions(JsonNode optionsNode) {
-    if (optionsNode == null || optionsNode.isNull() || !optionsNode.isArray()) {
+    if (optionsNode == null || !optionsNode.isArray()) {
       return List.of();
     }
     List<BBHttpClientWrapper.PollSendOption> options = new ArrayList<>();
@@ -167,34 +165,16 @@ public class SendPollAgentTool implements ToolProvider {
   }
 
   private static BBHttpClientWrapper.PollSendOption pollOption(JsonNode optionNode) {
-    if (optionNode == null || optionNode.isNull()) {
-      return null;
-    }
-    String text;
-    String optionIdentifier = null;
-    if (optionNode.isTextual()) {
-      text = optionNode.asText();
-    } else if (optionNode.isObject()) {
-      text = textValue(optionNode, "text");
-      optionIdentifier =
-          StringUtils.defaultIfBlank(
-              textValue(optionNode, "option_identifier"),
-              textValue(optionNode, "optionIdentifier"));
-    } else {
-      text = optionNode.asText(null);
-    }
+    String text =
+        optionNode.isObject() ? optionNode.path("text").asText(null) : optionNode.asText(null);
     if (StringUtils.isBlank(text)) {
       return null;
     }
+    String optionIdentifier =
+        StringUtils.defaultIfBlank(
+            optionNode.path("option_identifier").asText(null),
+            optionNode.path("optionIdentifier").asText(null));
     return new BBHttpClientWrapper.PollSendOption(
         text.trim(), StringUtils.trimToNull(optionIdentifier));
-  }
-
-  private static String textValue(JsonNode node, String field) {
-    JsonNode value = node == null ? null : node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    return value.asText(null);
   }
 }

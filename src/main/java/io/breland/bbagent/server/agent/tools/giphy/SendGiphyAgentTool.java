@@ -2,6 +2,7 @@ package io.breland.bbagent.server.agent.tools.giphy;
 
 import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.jsonSchema;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.primitives.Ints;
 import com.openai.client.OpenAIClient;
 import com.openai.models.ChatModel;
@@ -12,7 +13,8 @@ import com.openai.models.responses.ResponseInputContent;
 import com.openai.models.responses.ResponseInputImage;
 import com.openai.models.responses.ResponseInputItem;
 import com.openai.models.responses.ResponseInputText;
-import com.openai.models.responses.ResponseOutputItem;
+import com.openai.models.responses.ResponseOutputText;
+import io.breland.bbagent.server.agent.AgentResponseHelper;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.tools.AgentTool;
 import io.breland.bbagent.server.agent.tools.ToolContext;
@@ -26,11 +28,16 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 
 @RequiredArgsConstructor
 public class SendGiphyAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "send_giphy";
+  private static final Pattern INDEX = Pattern.compile("-?\\d+");
+  private static final int SEARCH_RESULTS = 8;
+  private static final int MAX_THUMBNAILS = 5;
   private final BBHttpClientWrapper bbHttpClientWrapper;
   private final GiphyClient giphyClient;
   private final Supplier<OpenAIClient> openAiSupplier;
@@ -55,7 +62,7 @@ public class SendGiphyAgentTool implements ToolProvider {
         this::sendGif);
   }
 
-  private String sendGif(ToolContext context, com.fasterxml.jackson.databind.JsonNode args) {
+  private String sendGif(ToolContext context, JsonNode args) {
     IncomingMessage message = context.message();
     String chatGuid = IncomingMessage.chatGuidOrNull(message);
     if (chatGuid == null) {
@@ -63,17 +70,15 @@ public class SendGiphyAgentTool implements ToolProvider {
     }
     SendGiphyRequest request = context.getMapper().convertValue(args, SendGiphyRequest.class);
     String query = request.query();
-    if (query == null || query.isBlank()) {
+    if (StringUtils.isBlank(query)) {
       return "missing query";
     }
     if (!context.canSendResponses()) {
-      return "skipped: outdated workflow";
+      return ToolContext.OUTDATED_WORKFLOW;
     }
     String caption = request.caption();
-    String rating = request.rating();
-    String lang = request.lang();
-
-    List<GiphyClient.GiphyGif> candidates = giphyClient.searchGifs(query, 8, rating, lang);
+    List<GiphyClient.GiphyGif> candidates =
+        giphyClient.searchGifs(query, SEARCH_RESULTS, request.rating(), request.lang());
     if (candidates.isEmpty()) {
       return "no results";
     }
@@ -86,8 +91,7 @@ public class SendGiphyAgentTool implements ToolProvider {
     if (bytes.isEmpty()) {
       return "download failed";
     }
-    String filename =
-        selected.id() == null || selected.id().isBlank() ? "giphy.gif" : selected.id() + ".gif";
+    String filename = StringUtils.defaultIfBlank(selected.id(), "giphy") + ".gif";
     if (!context.consumeMessageResponseQuota()) {
       return "rate limited";
     }
@@ -96,15 +100,9 @@ public class SendGiphyAgentTool implements ToolProvider {
             chatGuid,
             caption,
             List.of(new BBHttpClientWrapper.AttachmentData(filename, bytes.get())));
-    if (sent) {
-      if (caption != null && !caption.isBlank()) {
-        context.recordAssistantTurn(caption);
-      } else {
-        context.recordAssistantTurn("[gif]");
-      }
-      return "sent";
-    }
-    return "failed";
+    if (!sent) return "failed";
+    context.recordAssistantTurn(StringUtils.defaultIfBlank(caption, "[gif]"));
+    return "sent";
   }
 
   private int pickBestGifIndex(
@@ -118,8 +116,8 @@ public class SendGiphyAgentTool implements ToolProvider {
     try {
       List<GiphyClient.GiphyGif> visualCandidates =
           candidates.stream()
-              .filter(candidate -> candidate.stillUrl() != null && !candidate.stillUrl().isBlank())
-              .limit(5)
+              .filter(candidate -> StringUtils.isNotBlank(candidate.stillUrl()))
+              .limit(MAX_THUMBNAILS)
               .toList();
       List<ResponseInputItem> input =
           buildPickerInput(query, caption, candidates, visualCandidates);
@@ -141,7 +139,11 @@ public class SendGiphyAgentTool implements ToolProvider {
             message, params, false, OperationalMetricsService.failureType(e), startedNanos);
         throw e;
       }
-      String text = extractResponseText(response);
+      // The picker only needs the integer, including when a provider omits text annotations.
+      String text =
+          AgentResponseHelper.outputTextParts(response)
+              .map(ResponseOutputText::text)
+              .collect(Collectors.joining(" "));
       Integer index = parseIndex(text);
       if (index != null) {
         return index;
@@ -182,7 +184,7 @@ public class SendGiphyAgentTool implements ToolProvider {
     StringBuilder prompt = new StringBuilder();
     prompt.append("Pick the single best GIF for this chat reply.\n");
     prompt.append("User intent: ").append(query).append('\n');
-    if (caption != null && !caption.isBlank()) {
+    if (StringUtils.isNotBlank(caption)) {
       prompt.append("Optional caption: ").append(caption).append('\n');
     }
     prompt.append("Respond with only the index number.");
@@ -195,7 +197,7 @@ public class SendGiphyAgentTool implements ToolProvider {
         GiphyClient.GiphyGif gif = candidates.get(i);
         list.append(i)
             .append(": title=\"")
-            .append(gif.title() == null ? "" : gif.title())
+            .append(StringUtils.defaultString(gif.title()))
             .append("\" url=\"")
             .append(gif.url())
             .append("\"\n");
@@ -234,33 +236,11 @@ public class SendGiphyAgentTool implements ToolProvider {
         ResponseInputItem.ofEasyInputMessage(userMessage.build()));
   }
 
-  private static Integer parseIndex(String text) {
+  static Integer parseIndex(String text) {
     if (text == null) {
       return null;
     }
-    Matcher matcher = Pattern.compile("-?\\d+").matcher(text);
+    Matcher matcher = INDEX.matcher(text);
     return matcher.find() ? Ints.tryParse(matcher.group()) : null;
-  }
-
-  private static String extractResponseText(Response response) {
-    if (response == null) {
-      return "";
-    }
-    StringBuilder builder = new StringBuilder();
-    for (ResponseOutputItem item : response.output()) {
-      if (item.message().isEmpty()) {
-        continue;
-      }
-      var message = item.message().get();
-      for (var content : message.content()) {
-        if (content.isOutputText()) {
-          if (!builder.isEmpty()) {
-            builder.append(' ');
-          }
-          builder.append(content.asOutputText().text());
-        }
-      }
-    }
-    return builder.toString().trim();
   }
 }

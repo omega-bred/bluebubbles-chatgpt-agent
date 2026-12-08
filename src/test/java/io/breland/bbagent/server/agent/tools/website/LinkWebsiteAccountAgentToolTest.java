@@ -4,12 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolContextFixture;
 import io.breland.bbagent.server.website.WebsiteAccountService;
 import java.time.Instant;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -27,26 +25,13 @@ class LinkWebsiteAccountAgentToolTest {
                 WebsiteAccountService.LINK_PURPOSE_ACCOUNT_LINK,
                 null));
     LinkWebsiteAccountAgentTool tool = new LinkWebsiteAccountAgentTool(service);
-    ToolContext context = ToolContextFixture.with(message()).build();
+    ToolContext context =
+        ToolContextFixture.with(ToolContextFixture.message("iMessage;+;chat-1", "link my account"))
+            .build();
 
     String output = tool.getTool().handler().apply(context, new ObjectMapper().createObjectNode());
 
     assertTrue(output.contains("https://chatagent.example/account/link?token=abc"));
     assertTrue(output.contains("user_facing_text"));
-  }
-
-  private IncomingMessage message() {
-    return new IncomingMessage(
-        "iMessage;+;chat-1",
-        "msg-1",
-        null,
-        "link my account",
-        false,
-        "iMessage",
-        "Alice",
-        false,
-        Instant.now(),
-        List.of(),
-        false);
   }
 }

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.breland.bbagent.generated.bluebubblesclient.model.Chat;
 import io.breland.bbagent.generated.bluebubblesclient.model.Message;
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
 import io.breland.bbagent.server.agent.tools.wallart.WallartImageInputs.ImageReference;
@@ -195,15 +196,13 @@ class WallartImageInputsTest {
         IllegalArgumentException.class,
         () -> inputs.resolve(incoming, Collections.nCopies(17, ref(1))));
     assertThrows(IllegalArgumentException.class, () -> inputs.resolve(incoming, List.of(ref(0))));
-    assertThrows(IllegalArgumentException.class, () -> WallartImageInputs.decode("invalid!"));
+    assertThrows(IllegalArgumentException.class, () -> ChatImage.decodePngOrJpeg("invalid!"));
     assertThrows(
         IllegalArgumentException.class,
-        () -> WallartImageInputs.decode(Base64.getEncoder().encodeToString(new byte[0])));
+        () -> ChatImage.decodePngOrJpeg(Base64.getEncoder().encodeToString(new byte[0])));
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            WallartImageInputs.decode(
-                "a".repeat(4 * ((WallartImageInputs.MAX_IMAGE_BYTES + 2) / 3) + 1)));
+        () -> ChatImage.decodePngOrJpeg("a".repeat(4 * ((ChatImage.MAX_BYTES + 2) / 3) + 1)));
     var urlOnly =
         message(
             List.of(
@@ -232,7 +231,7 @@ class WallartImageInputsTest {
         () -> inputs.resolve(incoming, Collections.nCopies(3, ref(1))));
     Path oversized = directory.resolve("oversized");
     try (var file = new java.io.RandomAccessFile(oversized.toFile(), "rw")) {
-      file.setLength(WallartImageInputs.MAX_IMAGE_BYTES + 1);
+      file.setLength(ChatImage.MAX_BYTES + 1);
     }
     when(bb.getAttachment("oversized")).thenReturn(oversized);
     assertThrows(
@@ -253,12 +252,12 @@ class WallartImageInputsTest {
     java.nio.ByteBuffer.wrap(bytes).putInt(16, 5000).putInt(20, 5000);
     assertThrows(
         IllegalArgumentException.class,
-        () -> WallartImageInputs.decode(Base64.getEncoder().encodeToString(bytes)));
+        () -> ChatImage.decodePngOrJpeg(Base64.getEncoder().encodeToString(bytes)));
     ByteArrayOutputStream gif = new ByteArrayOutputStream();
     ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "gif", gif);
     assertThrows(
         IllegalArgumentException.class,
-        () -> WallartImageInputs.decode(Base64.getEncoder().encodeToString(gif.toByteArray())));
+        () -> ChatImage.decodePngOrJpeg(Base64.getEncoder().encodeToString(gif.toByteArray())));
     Path corrupt = directory.resolve("corrupt");
     Files.writeString(corrupt, "not an image");
     when(bb.getAttachment("bad")).thenReturn(corrupt);

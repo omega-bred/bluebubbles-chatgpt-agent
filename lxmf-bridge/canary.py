@@ -9,19 +9,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from pathlib import Path
 
-import LXMF
 import RNS
 
 from lxmf_common import (
+    LxmfConfig,
     build_lxmf_message,
     env,
     hex_bytes,
-    load_or_create_identity,
     log,
     message_id,
-    write_default_rns_config,
+    start_announcements,
 )
 
 
@@ -33,14 +31,7 @@ BRIDGE_BASE_URL = env(
     "LXMF_BRIDGE_BASE_URL",
     "http://lxmf-bridge.bluebubbles-chatgpt-agent.svc.cluster.local:8091",
 ).rstrip("/")
-RNS_BACKBONE_REMOTE = env("RNS_BACKBONE_REMOTE", "rnode-public.rnode.svc.cluster.local")
-RNS_BACKBONE_PORT = int(env("RNS_BACKBONE_PORT", "4242"))
-BASE_STORAGE_DIR = Path(env("CANARY_STORAGE_DIR", tempfile.mkdtemp(prefix="lxmf-canary-")))
-RNS_CONFIG_DIR = Path(env("RNS_CONFIG_DIR", str(BASE_STORAGE_DIR / "reticulum")))
-LXMF_STORAGE_DIR = Path(env("LXMF_STORAGE_DIR", str(BASE_STORAGE_DIR / "lxmf")))
-IDENTITY_PATH = Path(env("LXMF_IDENTITY_PATH", str(LXMF_STORAGE_DIR / "identity")))
-STAMP_COST = int(env("LXMF_STAMP_COST", "8"))
-OUTBOUND_METHOD = env("LXMF_OUTBOUND_METHOD", "direct").lower()
+CONFIG = LxmfConfig(env("CANARY_STORAGE_DIR") or tempfile.mkdtemp(prefix="lxmf-canary-"))
 SEND_PATH_TIMEOUT_SECONDS = int(env("LXMF_SEND_PATH_TIMEOUT_SECONDS", "45"))
 # Match Reticulum's minimum interval for automatic path requests.
 SEND_PATH_RETRY_SECONDS = 20
@@ -147,7 +138,7 @@ def send_lxmf(destination_hash_hex, content, stage, title=""):
     if destination_identity is None:
         raise CanaryFailure(stage, "identity_unknown", "destination identity not known")
     lxm = build_lxmf_message(
-        destination_identity, local_destination, content, title, OUTBOUND_METHOD
+        destination_identity, local_destination, content, title, CONFIG.outbound_method
     )
     router.handle_outbound(lxm)
     outbound_id = message_id(lxm)
@@ -198,29 +189,15 @@ def wait_for_reply(
     raise CanaryFailure(stage, "reply_timeout", f"timed out waiting for {stage} reply")
 
 
-def announce_loop():
-    while not stop_event.is_set():
-        try:
-            router.announce(local_destination.hash)
-            log(f"Announced LXMF canary destination {local_destination.hash.hex()}")
-        except Exception as error:
-            log(f"Failed LXMF canary announce: {error}")
-        stop_event.wait(ANNOUNCE_INTERVAL_SECONDS)
-
-
 def start_lxmf():
     global router, local_destination
-    write_default_rns_config(RNS_CONFIG_DIR, RNS_BACKBONE_REMOTE, RNS_BACKBONE_PORT)
-    LXMF_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-    RNS.Reticulum(configdir=str(RNS_CONFIG_DIR))
-    router = LXMF.LXMRouter(storagepath=str(LXMF_STORAGE_DIR))
-    identity = load_or_create_identity(IDENTITY_PATH)
-    local_destination = router.register_delivery_identity(
-        identity, display_name=DISPLAY_NAME, stamp_cost=STAMP_COST
-    )
+    CONFIG.prepare_storage()
+    router, local_destination = CONFIG.start_router(DISPLAY_NAME)
     router.register_delivery_callback(delivery_callback)
     log(f"Ready for LXMF canary replies on {local_destination.hash.hex()} ({DISPLAY_NAME})")
-    threading.Thread(target=announce_loop, daemon=True).start()
+    start_announcements(
+        router, local_destination, stop_event, ANNOUNCE_INTERVAL_SECONDS, "LXMF canary"
+    )
 
 
 def run_stage(stage, operation, stage_durations):

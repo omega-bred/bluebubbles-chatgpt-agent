@@ -5,6 +5,7 @@ import type {
   AdminAccountBlockListResponse,
   AdminAccountBlockTargetType,
   AdminBlockedAccountItem,
+  AdminBucketModelStats,
   AdminPremiumGrantTargetType,
   AdminRateLimitUsage,
   AdminRateLimitUsageResponse,
@@ -16,25 +17,20 @@ import type {
   AdminToolAccountTypeStats,
   AdminToolStats,
 } from "../client";
-import { AuthGate } from "../components/AuthGate";
-import { CenteredMessage } from "../components/CenteredMessage";
-import { SiteNav } from "../components/SiteNav";
+import { AdminLayout, MetricTile, RefreshButton } from "../components/AdminLayout";
 import { adminApi } from "../services/api-client";
 import { trackEvent } from "../services/analytics";
+import { adminError } from "../utils/admin-error";
+import { formatCount, formatDateTime, formatLabel, formatSubscriptionStatus } from "../utils/format";
 
-const numberFormat = new Intl.NumberFormat();
-const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 const bucketDateFormat = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
   hour: "numeric",
   minute: "2-digit",
 });
-const epochSecondsCutoff = 10_000_000_000;
 
+const minimumVisibleFraction = 0.02;
 const accountIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function inferPremiumGrantTargetType(target: string): AdminPremiumGrantTargetType | undefined {
@@ -51,7 +47,6 @@ function inferPremiumGrantTargetType(target: string): AdminPremiumGrantTargetTyp
   return undefined;
 }
 
-type ApiDateValue = Date | number | string | null | undefined;
 type BlockAction = "block" | "unblock";
 
 const accountBlockTargetTypes: Array<{ value: AdminAccountBlockTargetType; label: string }> = [
@@ -85,7 +80,7 @@ export function AdminPage({ auth }: { auth: AuthState }) {
   const [blockAction, setBlockAction] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
-    if (!auth.authenticated || !auth.admin || !fromInput || !toInput) {
+    if (!auth.ready || !auth.authenticated || !auth.admin || !fromInput || !toInput) {
       return;
     }
     setLoading(true);
@@ -108,19 +103,13 @@ export function AdminPage({ auth }: { auth: AuthState }) {
       });
       setError(null);
     } catch (err) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      trackEvent("web_admin_stats_failed", { status_code: status || 0 });
-      setError(
-        status === 403
-          ? "Your token is missing the bbagent-admin-role role."
-          : err instanceof Error
-            ? err.message
-            : "Unable to load admin statistics.",
-      );
+      const { status, message } = adminError(err, "Unable to load admin statistics.");
+      trackEvent("web_admin_stats_failed", { status_code: status });
+      setError(message);
     } finally {
       setLoading(false);
     }
-  }, [auth.admin, auth.authenticated, fromInput, toInput]);
+  }, [auth.ready, auth.admin, auth.authenticated, fromInput, toInput]);
 
   React.useEffect(() => {
     void load();
@@ -210,210 +199,171 @@ export function AdminPage({ auth }: { auth: AuthState }) {
     [blockReason, blockTarget, blockTargetType],
   );
 
-  if (!auth.ready) {
-    return <CenteredMessage title="Loading admin" body="Getting your session ready." />;
-  }
-
-  if (!auth.authenticated) {
-    return <AuthGate title="Admin statistics" />;
-  }
-
-  if (!auth.admin) {
-    return (
-      <CenteredMessage
-        title="Admin access required"
-        body="Sign in with an account that has bbagent-admin-role."
-      />
-    );
-  }
-
   const topModel = data?.models?.[0];
   const topTool = data?.tools?.[0];
   const topLimitUsage = limitData?.usages?.[0];
   const subscriptionStats = subscriptionData?.stats;
 
   return (
-    <div className="account-shell admin-shell">
-      <SiteNav auth={auth} />
-      <main className="account-main admin-main">
-        <section className="account-heading admin-heading">
-          <p className="eyebrow">Admin</p>
-          <h1>Agent statistics</h1>
-          <p>
-            {data?.period
-              ? `${formatDateTime(data.period.from)} to ${formatDateTime(data.period.to)}`
-              : "Recent message activity"}
-          </p>
-          <nav className="admin-page-nav" aria-label="Admin pages">
-            <a className="active" href="/admin">
-              Statistics
-            </a>
-            <a href="/admin/feedback">Feedback</a>
-          </nav>
-        </section>
-
-        <section className="admin-toolbar">
-          <div className="segmented-control" aria-label="Statistics period">
-            <button onClick={() => applyPreset(24, setFromInput, setToInput)}>24h</button>
-            <button onClick={() => applyPreset(24 * 7, setFromInput, setToInput)}>7d</button>
-            <button onClick={() => applyPreset(24 * 30, setFromInput, setToInput)}>30d</button>
-          </div>
-          <label>
-            <span>From</span>
-            <input
-              type="datetime-local"
-              value={fromInput}
-              onChange={(event) => setFromInput(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>To</span>
-            <input
-              type="datetime-local"
-              value={toInput}
-              onChange={(event) => setToInput(event.target.value)}
-            />
-          </label>
-          <button className="button button-primary" disabled={loading} onClick={() => void load()}>
-            {loading ? "Refreshing" : "Refresh"}
-          </button>
-        </section>
-
-        {error ? <p className="error-banner">{error}</p> : null}
-
-        <section className="admin-stat-grid">
-          <MetricTile label="Messages" value={formatCount(data?.total_messages)} />
-          <MetricTile label="Active users" value={formatCount(data?.active_users)} />
-          <MetricTile
-            label="Messages per user"
-            value={(data?.average_messages_per_user || 0).toFixed(1)}
+    <AdminLayout
+      auth={auth}
+      page="statistics"
+      summary={
+        data?.period
+          ? `${formatDateTime(data.period.from)} to ${formatDateTime(data.period.to)}`
+          : "Recent message activity"
+      }
+    >
+      <section className="admin-toolbar">
+        <div className="segmented-control" aria-label="Statistics period">
+          <button onClick={() => applyPreset(24, setFromInput, setToInput)}>24h</button>
+          <button onClick={() => applyPreset(24 * 7, setFromInput, setToInput)}>7d</button>
+          <button onClick={() => applyPreset(24 * 30, setFromInput, setToInput)}>30d</button>
+        </div>
+        <label>
+          <span>From</span>
+          <input
+            type="datetime-local"
+            value={fromInput}
+            onChange={(event) => setFromInput(event.target.value)}
           />
-          <MetricTile label="Tool calls" value={formatCount(data?.total_tool_calls)} />
-          <MetricTile label="Tool success" value={formatPercent(data?.tool_success_rate)} />
-          <MetricTile
-            label="Subscriptions"
-            value={formatCount(subscriptionStats?.active_subscriptions)}
+        </label>
+        <label>
+          <span>To</span>
+          <input
+            type="datetime-local"
+            value={toInput}
+            onChange={(event) => setToInput(event.target.value)}
           />
-          <MetricTile
-            label="Monthly recurring"
-            value={formatMoney(subscriptionStats?.monthly_recurring_amount, subscriptionStats?.currency)}
-          />
-          <MetricTile label="Top model" value={topModel?.model_label || "None"} />
-          <MetricTile label="Top tool" value={formatToolLabel(topTool?.tool_name)} />
-          <MetricTile
-            label="Highest quota use"
-            value={formatPercent(topLimitUsage?.percentage)}
-          />
-          <MetricTile label="Blocked accounts" value={formatCount(accountBlockData?.accounts?.length)} />
-        </section>
+        </label>
+        <RefreshButton loading={loading} onRefresh={load} />
+      </section>
 
-        <section className="admin-content-grid">
-          <article className="admin-panel wide-panel">
-            <header>
-              <p className="eyebrow">Abuse controls</p>
-              <h2>Account processing blocks</h2>
-            </header>
-            <AccountBlockAdmin
-              action={blockAction}
-              blockedAccounts={accountBlockData?.accounts || []}
-              reason={blockReason}
-              target={blockTarget}
-              targetType={blockTargetType}
-              onAction={runAccountBlockAction}
-              onReasonChange={setBlockReason}
-              onTargetChange={setBlockTarget}
-              onTargetTypeChange={setBlockTargetType}
-            />
-          </article>
+      {error ? <p className="error-banner">{error}</p> : null}
 
-          <article className="admin-panel">
-            <header>
-              <p className="eyebrow">Models</p>
-              <h2>Served by model</h2>
-            </header>
-            <div className="model-usage-list">
-              {(data?.models || []).length === 0 ? (
-                <p className="muted">No messages in this period.</p>
-              ) : (
-                data?.models?.map((model) => (
-                  <div className="model-usage-row" key={`${model.model_key}-${String(model.is_premium)}`}>
-                    <div>
-                      <strong>{model.model_label}</strong>
-                      <span>
-                        {model.responses_model} / {model.is_premium ? "Paid" : "Free"}
-                      </span>
-                    </div>
-                    <div className="model-usage-meter" aria-hidden="true">
-                      <span style={{ width: `${Math.max(model.percentage || 0, 0.02) * 100}%` }} />
-                    </div>
-                    <p>
-                      {formatCount(model.message_count)} messages /{" "}
-                      {formatCount(model.active_users)} users / {formatPercent(model.percentage)}
-                    </p>
+      <section className="admin-stat-grid">
+        <MetricTile label="Messages" value={formatCount(data?.total_messages)} />
+        <MetricTile label="Active users" value={formatCount(data?.active_users)} />
+        <MetricTile
+          label="Messages per user"
+          value={(data?.average_messages_per_user || 0).toFixed(1)}
+        />
+        <MetricTile label="Tool calls" value={formatCount(data?.total_tool_calls)} />
+        <MetricTile label="Tool success" value={formatPercent(data?.tool_success_rate)} />
+        <MetricTile
+          label="Subscriptions"
+          value={formatCount(subscriptionStats?.active_subscriptions)}
+        />
+        <MetricTile
+          label="Monthly recurring"
+          value={formatMoney(subscriptionStats?.monthly_recurring_amount, subscriptionStats?.currency)}
+        />
+        <MetricTile label="Top model" value={topModel?.model_label || "None"} />
+        <MetricTile label="Top tool" value={formatLabel(topTool?.tool_name)} />
+        <MetricTile
+          label="Highest quota use"
+          value={formatPercent(topLimitUsage?.percentage)}
+        />
+        <MetricTile label="Blocked accounts" value={formatCount(accountBlockData?.accounts?.length)} />
+      </section>
+
+      <section className="admin-content-grid">
+        <AdminPanel category="Abuse controls" title="Account processing blocks" wide>
+          <AccountBlockAdmin
+            action={blockAction}
+            blockedAccounts={accountBlockData?.accounts || []}
+            reason={blockReason}
+            target={blockTarget}
+            targetType={blockTargetType}
+            onAction={runAccountBlockAction}
+            onReasonChange={setBlockReason}
+            onTargetChange={setBlockTarget}
+            onTargetTypeChange={setBlockTargetType}
+          />
+        </AdminPanel>
+
+        <AdminPanel category="Models" title="Served by model">
+          <div className="model-usage-list">
+            {(data?.models || []).length === 0 ? (
+              <p className="muted">No messages in this period.</p>
+            ) : (
+              data?.models?.map((model) => (
+                <div className="model-usage-row" key={`${model.model_key}-${String(model.is_premium)}`}>
+                  <div>
+                    <strong>{model.model_label}</strong>
+                    <span>
+                      {model.responses_model} / {model.is_premium ? "Paid" : "Free"}
+                    </span>
                   </div>
-                ))
-              )}
-            </div>
-          </article>
+                  <UsageMeter
+                    className="model-usage-meter"
+                    fraction={Math.max(model.percentage || 0, minimumVisibleFraction)}
+                  />
+                  <p>
+                    {formatCount(model.message_count)} messages /{" "}
+                    {formatCount(model.active_users)} users / {formatPercent(model.percentage)}
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+        </AdminPanel>
 
-          <article className="admin-panel">
-            <header>
-              <p className="eyebrow">Senders</p>
-              <h2>Top accounts</h2>
-            </header>
-            <SenderUsage senders={data?.senders || []} />
-          </article>
+        <AdminPanel category="Senders" title="Top accounts">
+          <SenderUsage senders={data?.senders || []} />
+        </AdminPanel>
 
-          <article className="admin-panel">
-            <header>
-              <p className="eyebrow">Rate limits</p>
-              <h2>Daily response usage</h2>
-            </header>
-            <RateLimitUsage usages={limitData?.usages || []} />
-          </article>
+        <AdminPanel category="Rate limits" title="Monthly response usage">
+          <RateLimitUsage usages={limitData?.usages || []} />
+        </AdminPanel>
 
-          <article className="admin-panel wide-panel">
-            <header>
-              <p className="eyebrow">Payments</p>
-              <h2>Subscriptions</h2>
-            </header>
-            <SubscriptionAdmin
-              subscriptions={subscriptionData?.subscriptions || []}
-              action={subscriptionAction}
-              manualPremiumTarget={manualPremiumTarget}
-              manualAction={manualPremiumAction}
-              onAction={runSubscriptionAction}
-              onManualPremiumTargetChange={setManualPremiumTarget}
-              onManualAction={runManualPremiumAction}
-            />
-          </article>
+        <AdminPanel category="Payments" title="Subscriptions" wide>
+          <SubscriptionAdmin
+            subscriptions={subscriptionData?.subscriptions || []}
+            action={subscriptionAction}
+            manualPremiumTarget={manualPremiumTarget}
+            manualAction={manualPremiumAction}
+            onAction={runSubscriptionAction}
+            onManualPremiumTargetChange={setManualPremiumTarget}
+            onManualAction={runManualPremiumAction}
+          />
+        </AdminPanel>
 
-          <article className="admin-panel">
-            <header>
-              <p className="eyebrow">Tools</p>
-              <h2>Usage by tool</h2>
-            </header>
-            <ToolUsage tools={data?.tools || []} />
-          </article>
+        <AdminPanel category="Tools" title="Usage by tool">
+          <ToolUsage tools={data?.tools || []} />
+        </AdminPanel>
 
-          <article className="admin-panel">
-            <header>
-              <p className="eyebrow">Account types</p>
-              <h2>Tool success mix</h2>
-            </header>
-            <ToolAccountTypes accountTypes={data?.tool_account_types || []} />
-          </article>
+        <AdminPanel category="Account types" title="Tool success mix">
+          <ToolAccountTypes accountTypes={data?.tool_account_types || []} />
+        </AdminPanel>
 
-          <article className="admin-panel">
-            <header>
-              <p className="eyebrow">Timeline</p>
-              <h2>Message volume</h2>
-            </header>
-            <Timeline buckets={data?.timeline || []} />
-          </article>
-        </section>
-      </main>
-    </div>
+        <AdminPanel category="Timeline" title="Message volume">
+          <Timeline buckets={data?.timeline || []} />
+        </AdminPanel>
+      </section>
+    </AdminLayout>
+  );
+}
+
+function AdminPanel({
+  category,
+  title,
+  wide,
+  children,
+}: {
+  category: string;
+  title: string;
+  wide?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <article className={wide ? "admin-panel wide-panel" : "admin-panel"}>
+      <header>
+        <p className="eyebrow">{category}</p>
+        <h2>{title}</h2>
+      </header>
+      {children}
+    </article>
   );
 }
 
@@ -608,10 +558,6 @@ function SubscriptionAdmin({
   );
 }
 
-function formatSubscriptionStatus(value: string | undefined): string {
-  return formatToolLabel(value || "unknown");
-}
-
 function formatMoney(amount: string | undefined, currency: string | undefined): string {
   const numeric = Number(amount || 0);
   if (!Number.isFinite(numeric)) {
@@ -622,6 +568,14 @@ function formatMoney(amount: string | undefined, currency: string | undefined): 
     currency: currency || "USD",
     maximumFractionDigits: 2,
   }).format(numeric);
+}
+
+function UsageMeter({ className, fraction }: { className: string; fraction: number }) {
+  return (
+    <div className={className} aria-hidden="true">
+      <span style={{ width: `${fraction * 100}%` }} />
+    </div>
+  );
 }
 
 function ToolUsage({ tools }: { tools: AdminToolStats[] }) {
@@ -636,14 +590,12 @@ function ToolUsage({ tools }: { tools: AdminToolStats[] }) {
         return (
           <div className="tool-usage-row" key={`${tool.tool_category}-${tool.tool_name}`}>
             <div>
-              <strong>{formatToolLabel(tool.tool_name)}</strong>
+              <strong>{formatLabel(tool.tool_name)}</strong>
               <span>
-                {formatCategory(tool.tool_category)} / last used {formatDateTime(tool.last_used_at)}
+                {formatLabel(tool.tool_category, "Other")} / last used {formatDateTime(tool.last_used_at)}
               </span>
             </div>
-            <div className="tool-usage-meter" aria-hidden="true">
-              <span style={{ width: `${(count / max) * 100}%` }} />
-            </div>
+            <UsageMeter className="tool-usage-meter" fraction={count / max} />
             <p>
               {formatCount(count)} calls / {formatCount(tool.successful_calls)} ok /{" "}
               {formatCount(tool.failed_calls)} failed / {formatPercent(tool.success_rate)} success
@@ -678,9 +630,7 @@ function ToolAccountTypes({
               <strong>{accountType.is_premium ? "Paid" : "Free"}</strong>
               <span>{accountType.is_premium ? "Premium accounts" : "Free accounts"}</span>
             </div>
-            <div className="tool-account-type-meter" aria-hidden="true">
-              <span style={{ width: `${(count / max) * 100}%` }} />
-            </div>
+            <UsageMeter className="tool-account-type-meter" fraction={count / max} />
             <p>
               {formatCount(count)} calls / {formatCount(accountType.active_users)} users /{" "}
               {formatPercent(accountType.success_rate)} success /{" "}
@@ -690,15 +640,6 @@ function ToolAccountTypes({
         );
       })}
     </div>
-  );
-}
-
-function MetricTile({ label, value }: { label: string; value: string }) {
-  return (
-    <article className="metric-tile">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </article>
   );
 }
 
@@ -719,12 +660,10 @@ function SenderUsage({ senders }: { senders: AdminSenderStats[] }) {
                 Last seen {formatDateTime(sender.last_seen_at)}
               </span>
             </div>
-            <div className="sender-usage-meter" aria-hidden="true">
-              <span style={{ width: `${(count / max) * 100}%` }} />
-            </div>
+            <UsageMeter className="sender-usage-meter" fraction={count / max} />
             <p>
               {formatCount(count)} messages / {formatPercent(sender.percentage)} of volume /{" "}
-              {senderModelSummary(sender)}
+              {modelSummary(sender.models?.slice(0, 2), "No model mix")}
             </p>
           </div>
         );
@@ -747,9 +686,10 @@ function RateLimitUsage({ usages }: { usages: AdminRateLimitUsage[] }) {
               {usage.is_premium ? "Paid" : "Free"} / resets {formatDateTime(usage.window_end)}
             </span>
           </div>
-          <div className="rate-limit-usage-meter" aria-hidden="true">
-            <span style={{ width: `${Math.max(usage.percentage || 0, 0.02) * 100}%` }} />
-          </div>
+          <UsageMeter
+            className="rate-limit-usage-meter"
+            fraction={Math.max(usage.percentage || 0, minimumVisibleFraction)}
+          />
           <p>
             {formatCount(usage.used)} of {formatCount(usage.limit)} used /{" "}
             {formatCount(usage.remaining)} remaining
@@ -771,12 +711,10 @@ function Timeline({ buckets }: { buckets: AdminStatsBucket[] }) {
         const count = bucket.message_count || 0;
         return (
           <div className="timeline-row" key={`${bucket.bucket_start}-${bucket.bucket_end}`}>
-            <time>{formatBucket(bucket.bucket_start)}</time>
-            <div className="timeline-bar" aria-hidden="true">
-              <span style={{ width: `${(count / max) * 100}%` }} />
-            </div>
+            <time>{formatDateTime(bucket.bucket_start, bucketDateFormat)}</time>
+            <UsageMeter className="timeline-bar" fraction={count / max} />
             <strong>{formatCount(count)}</strong>
-            <small>{bucketModelSummary(bucket)}</small>
+            <small>{modelSummary(bucket.models, "No messages")}</small>
           </div>
         );
       })}
@@ -804,10 +742,6 @@ function toIso(value: string): string {
   return new Date(value).toISOString();
 }
 
-function formatCount(value: number | undefined): string {
-  return numberFormat.format(value || 0);
-}
-
 function formatPercent(value: number | undefined): string {
   return `${Math.round((value || 0) * 100)}%`;
 }
@@ -822,92 +756,19 @@ function formatDurationMs(value: number | undefined): string {
   return `${(value / 1000).toFixed(1)} s`;
 }
 
-function formatToolLabel(value: string | undefined): string {
-  if (!value) {
-    return "None";
-  }
-  return value
-    .split(/[_-]+/)
-    .filter(Boolean)
-    .map((part) => part[0].toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function formatCategory(value: string | undefined): string {
-  return formatToolLabel(value || "other");
-}
-
 function identitySummary(account: AdminBlockedAccountItem): string {
   const identities = (account.identities || [])
     .slice(0, 3)
-    .map((identity) => `${formatToolLabel(identity.type)}: ${identity.identifier}`)
-    .filter(Boolean);
+    .map((identity) => `${formatLabel(identity.type)}: ${identity.identifier}`);
   if (account.website_email) {
     identities.unshift(`Website: ${account.website_email}`);
   }
   return identities.length === 0 ? account.account_id || "No linked identities" : identities.join(" / ");
 }
 
-function formatDateTime(value: ApiDateValue): string {
-  const date = parseApiDate(value);
-  if (!date) {
-    return "";
-  }
-  return dateTimeFormat.format(date);
-}
-
-function formatBucket(value: ApiDateValue): string {
-  const date = parseApiDate(value);
-  if (!date) {
-    return "";
-  }
-  return bucketDateFormat.format(date);
-}
-
-function parseApiDate(value: ApiDateValue): Date | null {
-  if (value === null || value === undefined || value === "") {
-    return null;
-  }
-  if (value instanceof Date) {
-    return isValidDate(value) ? value : null;
-  }
-  if (typeof value === "number") {
-    const milliseconds = Math.abs(value) < epochSecondsCutoff ? value * 1000 : value;
-    const date = new Date(milliseconds);
-    return isValidDate(date) ? date : null;
-  }
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return null;
-  }
-  if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
-    return parseApiDate(Number(trimmed));
-  }
-  const date = new Date(trimmed);
-  return isValidDate(date) ? date : null;
-}
-
-function isValidDate(date: Date): boolean {
-  return Number.isFinite(date.getTime());
-}
-
-function bucketModelSummary(bucket: AdminStatsBucket): string {
-  const models = bucket.models || [];
-  if (models.length === 0) {
-    return "No messages";
-  }
+function modelSummary(models: AdminBucketModelStats[] | undefined, fallback: string): string {
+  if (!models?.length) return fallback;
   return models
-    .map((model) => `${model.model_label}: ${formatCount(model.message_count)}`)
-    .join(" / ");
-}
-
-function senderModelSummary(sender: AdminSenderStats): string {
-  const models = sender.models || [];
-  if (models.length === 0) {
-    return "No model mix";
-  }
-  return models
-    .slice(0, 2)
     .map((model) => `${model.model_label}: ${formatCount(model.message_count)}`)
     .join(" / ");
 }

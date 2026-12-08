@@ -20,21 +20,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import javax.annotation.Nullable;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class CadenceWorkflowLauncher {
 
   private final WorkflowClient workflowClient;
   private final AgentWorkflowProperties workflowProperties;
-
-  public CadenceWorkflowLauncher(
-      WorkflowClient workflowClient, AgentWorkflowProperties workflowProperties) {
-    this.workflowClient = workflowClient;
-    this.workflowProperties = workflowProperties;
-  }
 
   public @Nullable WorkflowExecution startWorkflow(CadenceMessageWorkflowRequest request) {
     return startWorkflow(request, null, null, null);

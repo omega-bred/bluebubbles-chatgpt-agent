@@ -591,7 +591,7 @@ private struct MessageComposer: UIViewControllerRepresentable {
     let body: String
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(self)
+        Coordinator()
     }
 
     func makeUIViewController(context: Context) -> MFMessageComposeViewController {
@@ -605,12 +605,6 @@ private struct MessageComposer: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: MFMessageComposeViewController, context: Context) {}
 
     final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
-        private let parent: MessageComposer
-
-        init(_ parent: MessageComposer) {
-            self.parent = parent
-        }
-
         func messageComposeViewController(
             _ controller: MFMessageComposeViewController,
             didFinishWith result: MessageComposeResult
@@ -622,14 +616,8 @@ private struct MessageComposer: UIViewControllerRepresentable {
 
 private extension NativeAppSessionResponse {
     func replacing(subscription: SubscriptionSummaryResponse) -> NativeAppSessionResponse {
-        NativeAppSessionResponse(
-            sessionToken: sessionToken,
-            expiresAt: expiresAt,
-            accountId: accountId,
-            appAccountToken: appAccountToken,
-            subscription: subscription,
-            storekitProductIds: storekitProductIds,
-            texting: texting
-        )
+        var copy = self
+        copy.subscription = subscription
+        return copy
     }
 }

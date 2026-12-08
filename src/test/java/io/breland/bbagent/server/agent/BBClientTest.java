@@ -1,80 +1,69 @@
 package io.breland.bbagent.server.agent;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
-import io.breland.bbagent.generated.bluebubblesclient.model.ApiV1ChatChatGuidMessageGet200ResponseDataInner;
-import io.breland.bbagent.generated.bluebubblesclient.model.Chat;
 import io.breland.bbagent.generated.bluebubblesclient.model.Message;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.OS;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest()
+@SpringBootTest
 @DisabledOnOs(OS.LINUX)
-public class BBClientTest {
+@Tag("live")
+class BBClientTest {
+  private static final String HISTORY_CHAT = "any;+;chat293505621450166166";
+  private static final String MUTABLE_GROUP = "BBAGENT_MUTABLE_TEST_GROUP_GUID";
+  private static final String GROUP_ICON = "BBAGENT_TEST_GROUP_ICON";
 
-  @Autowired public BBHttpClientWrapper bbHttpClientWrapper;
+  @Autowired private BBHttpClientWrapper client;
 
   @Test
-  public void testGetHistory() {
-    List<ApiV1ChatChatGuidMessageGet200ResponseDataInner> worked =
-        bbHttpClientWrapper.getMessagesInChat("any;+;chat293505621450166166");
-    assertNotNull(worked);
+  void testGetHistory() {
+    assertThat(client.getMessagesInChat(HISTORY_CHAT)).isNotNull();
   }
 
   @Test
-  public void updateGroupIcon() {
-    boolean worked =
-        bbHttpClientWrapper.setConversationIcon(
-            "any;+;chat293505621450166166", Path.of("/Users/breland/Downloads/back.png"));
-    assertTrue(worked);
+  @EnabledIfEnvironmentVariable(named = MUTABLE_GROUP, matches = ".+;\\+;.+")
+  @EnabledIfEnvironmentVariable(named = GROUP_ICON, matches = ".+")
+  void updateGroupIcon() {
+    assertThat(
+            client.setConversationIcon(
+                System.getenv(MUTABLE_GROUP), Path.of(System.getenv(GROUP_ICON))))
+        .isTrue();
   }
 
   @Test
-  public void testRename() {
-    String chatGuid = "any;+;chat293505621450166166";
+  @EnabledIfEnvironmentVariable(named = MUTABLE_GROUP, matches = ".+;\\+;.+")
+  void testRename() {
+    String chatGuid = System.getenv(MUTABLE_GROUP);
     String newName = UUID.randomUUID().toString();
-    boolean jd = bbHttpClientWrapper.renameConversation(chatGuid, newName);
-    assertTrue(jd);
-    Chat chat = bbHttpClientWrapper.getConversationInfo(chatGuid);
-    assertNotNull(chat);
-    assertEquals(chat.getDisplayName(), newName);
+    assertThat(client.renameConversation(chatGuid, newName)).isTrue();
+    assertThat(client.getConversationInfo(chatGuid).getDisplayName()).isEqualTo(newName);
   }
 
   @Test
-  public void testGetAccount() {
-    var account = bbHttpClientWrapper.getAccount();
-    System.out.println(account.toString());
+  void testGetAccount() {
+    assertThat(client.getAccount()).isNotNull();
   }
 
   @Test
-  public void testGetMessages() {
-    List<ApiV1ChatChatGuidMessageGet200ResponseDataInner> messagesInChat =
-        bbHttpClientWrapper.getMessagesInChat("any;+;chat293505621450166166");
+  void testGetMessage() {
+    assertThat(client.getMessage("6415C258-CAF7-45B1-99F6-1ED174764021")).isNotNull();
   }
 
   @Test
-  public void testGetMessage() {
-    Message msg = bbHttpClientWrapper.getMessage("6415C258-CAF7-45B1-99F6-1ED174764021");
-    assertNotNull(msg);
-  }
-
-  @Test
-  public void testConvoSearch() {
-    String chatGuid = "any;+;chat293505621450166166";
+  void testConvoSearch() {
     String query = "JD";
-    List<Message> messages =
-        bbHttpClientWrapper.searchConversationHistory(chatGuid, query, null, null);
-    assertNotNull(messages);
-    assert messages.size() > 0;
-    for (Message message : messages) {
-      assert message.getText().toLowerCase().contains(query.toLowerCase());
-    }
+    assertThat(client.searchConversationHistory(HISTORY_CHAT, query, null, null))
+        .isNotEmpty()
+        .extracting(Message::getText)
+        .allSatisfy(text -> assertThat(text).containsIgnoringCase(query));
   }
 }

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.breland.bbagent.generated.bluebubblesclient.model.Contact;
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
@@ -230,7 +231,7 @@ class WallartContactPhotosTest {
                 .filter(p -> p.image() != null)
                 .mapToLong(p -> p.image().bytes().length)
                 .sum()
-            <= WallartImageInputs.MAX_TOTAL_BYTES);
+            <= ChatImage.MAX_TOTAL_BYTES);
   }
 
   private void participants(String... addresses) {

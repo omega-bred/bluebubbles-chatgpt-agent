@@ -2,10 +2,7 @@ package io.breland.bbagent.server.controllers;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.breland.bbagent.generated.api.BluebubblesApiController;
-import io.breland.bbagent.generated.bluebubblesclient.model.ApiV1ChatChatGuidMessageGet200ResponseDataInner;
-import io.breland.bbagent.generated.bluebubblesclient.model.ApiV1ChatChatGuidMessageGet200ResponseDataInnerChatsInner;
 import io.breland.bbagent.generated.bluebubblesclient.model.Chat;
-import io.breland.bbagent.generated.bluebubblesclient.model.ChatParticipant;
 import io.breland.bbagent.generated.bluebubblesclient.model.Message;
 import io.breland.bbagent.generated.model.BlueBubblesMessageReceivedRequest;
 import io.breland.bbagent.generated.model.BlueBubblesMessageReceivedRequestData;
@@ -14,10 +11,9 @@ import io.breland.bbagent.server.agent.BBMessageAgent;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
+import io.breland.bbagent.server.agent.transport.bb.BlueBubblesChats;
 import jakarta.validation.Valid;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -106,7 +102,6 @@ public class BluebubblesWebhookController extends BluebubblesApiController {
         || Boolean.TRUE.equals(stored.getIsServiceMessage())
         || stored.getDateCreated() == null
         || stored.getDateCreated() <= 0
-        || stored.getChats() == null
         || notification.getChats() == null
         || notification.getChats().isEmpty()
         || notification.getChats().getFirst() == null) {
@@ -119,25 +114,15 @@ public class BluebubblesWebhookController extends BluebubblesApiController {
     if (sender == null || service == null || StringUtils.isBlank(notifiedChatGuid)) {
       return null;
     }
-    String normalizedChat =
-        BBHttpClientWrapper.normalizeDirectAnyChatGuid(notifiedChatGuid, service);
-    Chat chat =
-        stored.getChats().stream()
-            .filter(Objects::nonNull)
-            .filter(
-                candidate ->
-                    normalizedChat.equals(
-                        BBHttpClientWrapper.normalizeDirectAnyChatGuid(
-                            candidate.getGuid(), service)))
-            .findFirst()
-            .orElse(null);
+    Chat chat = BlueBubblesChats.findChat(stored, notifiedChatGuid, service).orElse(null);
     if (chat == null) {
       return null;
     }
     boolean group =
-        resolveIsGroup(chat)
+        BlueBubblesChats.groupFromParticipants(chat)
             .or(() -> resolveIsGroupFromConversationInfo(chat.getGuid()))
-            .orElseGet(() -> hasGroupMetadata(stored.getChats(), stored.getGroupTitle()));
+            .orElseGet(
+                () -> BlueBubblesChats.hasGroupMetadata(stored.getChats(), stored.getGroupTitle()));
     return new IncomingMessage(
         IncomingMessage.TRANSPORT_BLUEBUBBLES,
         chat.getGuid(),
@@ -158,13 +143,8 @@ public class BluebubblesWebhookController extends BluebubblesApiController {
   }
 
   private boolean isMessageEvent(BlueBubblesMessageReceivedRequest request) {
-    if (BlueBubblesMessageReceivedRequest.TypeEnum.NEW_MESSAGE.equals(request.getType())) {
-      return true;
-    }
-    if (BlueBubblesMessageReceivedRequest.TypeEnum.UPDATED_MESSAGE.equals(request.getType())) {
-      return true;
-    }
-    return false;
+    return request.getType() == BlueBubblesMessageReceivedRequest.TypeEnum.NEW_MESSAGE
+        || request.getType() == BlueBubblesMessageReceivedRequest.TypeEnum.UPDATED_MESSAGE;
   }
 
   private Optional<Boolean> resolveIsGroupFromConversationInfo(String chatGuid) {
@@ -172,55 +152,11 @@ public class BluebubblesWebhookController extends BluebubblesApiController {
       return Optional.empty();
     }
     try {
-      return resolveIsGroup(bbHttpClientWrapper.getConversationInfo(chatGuid));
+      return BlueBubblesChats.groupFromParticipants(
+          bbHttpClientWrapper.getConversationInfo(chatGuid));
     } catch (Exception e) {
       log.warn("Could not resolve BlueBubbles chat participants: {}", e.getClass().getSimpleName());
       return Optional.empty();
     }
-  }
-
-  public static Optional<Boolean> resolveIsGroup(Chat chat) {
-    if (chat == null) {
-      return Optional.empty();
-    }
-    List<ChatParticipant> participants = chat.getParticipants();
-    return resolveIsGroupFromParticipantCount(participants == null ? null : participants.size());
-  }
-
-  private static Optional<Boolean> resolveIsGroupFromParticipantCount(Integer participantCount) {
-    if (participantCount == null || participantCount < 1) {
-      return Optional.empty();
-    }
-    return Optional.of(participantCount > 1);
-  }
-
-  public static boolean resolveIsGroup(ApiV1ChatChatGuidMessageGet200ResponseDataInner request) {
-    if (request == null) {
-      return false;
-    }
-    List<ApiV1ChatChatGuidMessageGet200ResponseDataInnerChatsInner> chats = request.getChats();
-    Optional<Boolean> participantResult = resolveIsGroupFromHistoryChatParticipants(chats);
-    if (participantResult.isPresent()) {
-      return participantResult.get();
-    }
-    return hasGroupMetadata(chats, request.getGroupTitle());
-  }
-
-  private static Optional<Boolean> resolveIsGroupFromHistoryChatParticipants(
-      List<ApiV1ChatChatGuidMessageGet200ResponseDataInnerChatsInner> chats) {
-    if (chats == null || chats.isEmpty()) {
-      return Optional.empty();
-    }
-    return chats.stream()
-        .map(
-            chat ->
-                resolveIsGroupFromParticipantCount(
-                    chat.getParticipants() == null ? null : chat.getParticipants().size()))
-        .flatMap(Optional::stream)
-        .findFirst();
-  }
-
-  private static boolean hasGroupMetadata(List<?> chats, String groupTitle) {
-    return (chats != null && chats.size() > 1) || (groupTitle != null && !groupTitle.isBlank());
   }
 }

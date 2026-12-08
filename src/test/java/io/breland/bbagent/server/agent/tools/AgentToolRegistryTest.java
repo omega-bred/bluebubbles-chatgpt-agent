@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -70,15 +68,35 @@ class AgentToolRegistryTest {
          {"tool_name": null}]}]
         """
       })
-  void searchedToolReferencesPreserveOrderAndResolveEachNameOnce(String output) {
-    AgentToolRegistry registry = spy(registryForAccount("account-1"));
+  void searchedToolsPreserveOrderAndResolveTheAccountOnce(String output) {
+    AgentProfileService profile = mock(AgentProfileService.class);
+    AgentToolRegistry registry = registryForProfile(profile, null, null, true);
     IncomingMessage message = groupMessage();
 
     assertEquals(
         List.of(ToolSearchAgentTool.TOOL_NAME, "send_text", "send_reaction"),
         toolsForSearchOutput(registry, message, output).stream().map(AgentTool::name).toList());
-    verify(registry, times(1)).resolveTool("send_text", message);
-    verify(registry, times(1)).resolveTool("send_reaction", message);
+    verify(profile).resolveOrCreateAccountId(message);
+  }
+
+  @Test
+  void preloadsComeFirstAndShareAccessChecksWithSearchResults() {
+    AgentProfileService profile = mock(AgentProfileService.class);
+    var registry = registryForProfile(profile, null, null, true);
+    var message = directMessage("alice");
+    var selected =
+        toolsForSearchOutput(
+            registry,
+            message,
+            "[\"send_text\", \"send_reaction\", \"get_group_icon\", \"missing\"]",
+            "send_reaction",
+            "send_reaction",
+            ToolSearchAgentTool.TOOL_NAME,
+            "get_group_icon");
+    assertEquals(
+        List.of(ToolSearchAgentTool.TOOL_NAME, "send_reaction", "send_text"),
+        selected.stream().map(AgentTool::name).toList());
+    verify(profile).resolveOrCreateAccountId(message);
   }
 
   @ParameterizedTest
@@ -94,14 +112,15 @@ class AgentToolRegistryTest {
         "not json"
       })
   void emptyOrUnsupportedSearchOutputsDoNotResolveAnyTools(String output) {
-    AgentToolRegistry registry = spy(registryForAccount("account-1"));
+    AgentProfileService profile = mock(AgentProfileService.class);
+    AgentToolRegistry registry = registryForProfile(profile, null, null, true);
 
     assertEquals(
         List.of(ToolSearchAgentTool.TOOL_NAME),
         toolsForSearchOutput(registry, groupMessage(), output).stream()
             .map(AgentTool::name)
             .toList());
-    verify(registry, never()).resolveTool(any(), any());
+    verify(profile, never()).resolveOrCreateAccountId(any());
   }
 
   @ParameterizedTest
@@ -393,25 +412,25 @@ class AgentToolRegistryTest {
       String accountId,
       MemoryScopeResolver memoryScopeResolver,
       WallartMcpAgentTool wallartMcpAgentTool) {
-    return registryForAccount(accountId, memoryScopeResolver, wallartMcpAgentTool, true);
+    AgentProfileService profile = mock(AgentProfileService.class);
+    when(profile.resolveOrCreateAccountId(any())).thenReturn(Optional.ofNullable(accountId));
+    return registryForProfile(profile, memoryScopeResolver, wallartMcpAgentTool, true);
   }
 
   @Test
   void disabledHindsightHasNoMemoryTools() {
-    var registry = registryForAccount("account", null, null, false);
+    var registry = registryForProfile(mock(AgentProfileService.class), null, null, false);
     for (String tool : List.of("memory_save", "memory_get", "memory_update", "memory_delete")) {
       assertNull(registry.resolveTool(tool, directMessage("alice")));
     }
   }
 
-  private static AgentToolRegistry registryForAccount(
-      String accountId,
+  private static AgentToolRegistry registryForProfile(
+      AgentProfileService profileService,
       MemoryScopeResolver memoryScopeResolver,
       WallartMcpAgentTool wallartMcpAgentTool,
       boolean memoryEnabled) {
     BBHttpClientWrapper bbHttpClientWrapper = mock(BBHttpClientWrapper.class);
-    AgentProfileService profileService = mock(AgentProfileService.class);
-    when(profileService.resolveOrCreateAccountId(any())).thenReturn(Optional.ofNullable(accountId));
     HindsightClient memory = mock(HindsightClient.class);
     when(memory.isConfigured()).thenReturn(memoryEnabled);
     return new AgentToolRegistry(
@@ -443,7 +462,7 @@ class AgentToolRegistryTest {
   }
 
   private static List<AgentTool> toolsForSearchOutput(
-      AgentToolRegistry registry, IncomingMessage message, String output) {
+      AgentToolRegistry registry, IncomingMessage message, String output, String... preloaded) {
     return registry.toolsForModel(
         message,
         List.of(
@@ -457,7 +476,8 @@ class AgentToolRegistryTest {
                 ResponseInputItem.FunctionCallOutput.builder()
                     .callId("search-1")
                     .output(output)
-                    .build())));
+                    .build())),
+        List.of(preloaded));
   }
 
   private static List<String> toolSearch(

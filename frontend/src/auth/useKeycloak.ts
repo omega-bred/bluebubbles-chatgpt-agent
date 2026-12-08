@@ -8,6 +8,8 @@ export type AuthState = {
   admin: boolean;
 };
 
+export const signedOut: AuthState = { ready: true, authenticated: false, admin: false };
+
 export function useKeycloak(): AuthState {
   const [state, setState] = React.useState<AuthState>({
     ready: false,
@@ -25,7 +27,7 @@ export function useKeycloak(): AuthState {
       })
       .catch(() => {
         if (active) {
-          setState({ ready: true, authenticated: false, admin: false });
+          setState(signedOut);
         }
       });
     const timer = window.setInterval(() => {
@@ -39,7 +41,7 @@ export function useKeycloak(): AuthState {
           })
           .catch(() => {
             if (active) {
-              setState({ ready: true, authenticated: false, admin: false });
+              setState(signedOut);
             }
           });
       }

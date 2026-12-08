@@ -8,13 +8,14 @@ import io.breland.bbagent.server.agent.tools.giphy.SendGiphyAgentTool;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 
 @Slf4j
 public final class AgentToolLoopGuard {
 
-  private static final int DEFAULT_MAX_IDENTICAL_CALLS = 2;
+  private static final int MAX_IDENTICAL_CALLS = 2;
 
-  private static final Map<String, Integer> STANDARD_MAX_CALLS_BY_TOOL =
+  private static final Map<String, Integer> MAX_CALLS_BY_TOOL =
       Map.of(
           SendGiphyAgentTool.TOOL_NAME, 1,
           SendTextAgentTool.TOOL_NAME, 2,
@@ -22,46 +23,26 @@ public final class AgentToolLoopGuard {
           RenameConversationAgentTool.TOOL_NAME, 1,
           SetGroupIconAgentTool.TOOL_NAME, 1);
 
-  private final Map<String, Integer> maxCallsByTool;
-  private final int maxIdenticalCalls;
   private final Map<String, Integer> callsByTool = new HashMap<>();
-  private final Map<String, Integer> callsBySignature = new HashMap<>();
+  private final Map<CallSignature, Integer> callsBySignature = new HashMap<>();
 
-  private AgentToolLoopGuard(Map<String, Integer> maxCallsByTool, int maxIdenticalCalls) {
-    this.maxCallsByTool = maxCallsByTool == null ? Map.of() : Map.copyOf(maxCallsByTool);
-    this.maxIdenticalCalls = maxIdenticalCalls;
-  }
-
-  public static AgentToolLoopGuard standard() {
-    return new AgentToolLoopGuard(STANDARD_MAX_CALLS_BY_TOOL, DEFAULT_MAX_IDENTICAL_CALLS);
-  }
+  private record CallSignature(String toolName, String arguments) {}
 
   public boolean shouldBlock(String toolName, String arguments) {
-    if (toolName == null || toolName.isBlank()) {
+    if (StringUtils.isBlank(toolName)) {
       return false;
     }
-    int toolCalls = callsByTool.getOrDefault(toolName, 0) + 1;
-    callsByTool.put(toolName, toolCalls);
-
-    String signature = signature(toolName, arguments);
-    int signatureCalls = callsBySignature.getOrDefault(signature, 0) + 1;
-    callsBySignature.put(signature, signatureCalls);
-
-    Integer maxCalls = maxCallsByTool.get(toolName);
-    if (maxCalls != null && toolCalls > maxCalls) {
+    int toolCalls = callsByTool.merge(toolName, 1, Integer::sum);
+    if (toolCalls > MAX_CALLS_BY_TOOL.getOrDefault(toolName, Integer.MAX_VALUE)) {
       log.warn(
           "Blocking repeated tool call for {} after {} calls in one turn", toolName, toolCalls);
       return true;
     }
-    if (signatureCalls > maxIdenticalCalls) {
-      log.warn("Blocking repeated tool call signature {}", signature);
+    var signature = new CallSignature(toolName, StringUtils.trimToEmpty(arguments));
+    if (callsBySignature.merge(signature, 1, Integer::sum) > MAX_IDENTICAL_CALLS) {
+      log.warn("Blocking repeated identical calls to {}", toolName);
       return true;
     }
     return false;
-  }
-
-  private static String signature(String toolName, String arguments) {
-    String args = arguments == null ? "" : arguments.trim();
-    return toolName + "|" + args;
   }
 }

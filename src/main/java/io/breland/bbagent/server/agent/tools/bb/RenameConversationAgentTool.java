@@ -7,7 +7,9 @@ import io.breland.bbagent.server.agent.tools.AgentTool;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 public class RenameConversationAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "rename_conversation";
   private final BBHttpClientWrapper bbHttpClientWrapper;
@@ -18,10 +20,6 @@ public class RenameConversationAgentTool implements ToolProvider {
               description = "New display name for the conversation.",
               requiredMode = Schema.RequiredMode.REQUIRED)
           String name) {}
-
-  public RenameConversationAgentTool(BBHttpClientWrapper bbHttpClientWrapper) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-  }
 
   public AgentTool getTool() {
     return new AgentTool(

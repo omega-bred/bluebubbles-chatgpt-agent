@@ -8,6 +8,7 @@ import io.breland.bbagent.generated.model.WebsiteLinkedAccountsResponse;
 import io.breland.bbagent.generated.model.WebsiteModelSelectionRequest;
 import io.breland.bbagent.generated.model.WebsiteModelSelectionResponse;
 import io.breland.bbagent.server.website.WebsiteAccountService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,12 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("${openapi.blueBubblesChatGPTAgentOpenAPISpec.base-path:}")
+@RequiredArgsConstructor
 public class WebsiteAccountController {
   private final WebsiteAccountService accountService;
-
-  public WebsiteAccountController(WebsiteAccountService accountService) {
-    this.accountService = accountService;
-  }
 
   @GetMapping(
       path = "/api/v1/websiteAccount/get.websiteAccount",

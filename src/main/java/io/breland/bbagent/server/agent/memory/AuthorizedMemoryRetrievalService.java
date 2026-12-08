@@ -13,6 +13,9 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class AuthorizedMemoryRetrievalService {
+  private static final int MAX_PARALLEL_RECALLS = 4;
+  private static final long RECALL_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(12);
+
   private final ConversationMemoryStore store;
   private final HindsightMemoryStore memories;
   private final ConversationMembershipService memberships;
@@ -27,7 +30,7 @@ public class AuthorizedMemoryRetrievalService {
       ConversationMembershipService memberships,
       HindsightClient client,
       @Value("${bbagent.memory.group.minimum-confidence:0.85}") double minimumConfidence,
-      @Value("${bbagent.memory.group.enabled:false}") boolean groupsEnabled,
+      @Value(ConversationMemorySettingsService.GROUP_MEMORY_ENABLED) boolean groupsEnabled,
       @Value("${hindsight.recall-max-banks:12}") int maxBanks) {
     this.store = store;
     this.memories = memories;
@@ -64,14 +67,15 @@ public class AuthorizedMemoryRetrievalService {
     }
     List<Bank> banks =
         memories.readableBanks(account.get(), conversation, recipients, groupsEnabled, maxBanks);
+    if (banks.isEmpty()) return List.of();
     List<AuthorizedMemory> result = new ArrayList<>();
     Set<String> seen = new HashSet<>();
     // Bound fan-out and wall-clock time, while keeping each recall in a separately authorized bank.
     ExecutorService executor =
         Executors.newFixedThreadPool(
-            Math.min(4, Math.max(1, banks.size())), Thread.ofVirtual().factory());
+            Math.min(MAX_PARALLEL_RECALLS, banks.size()), Thread.ofVirtual().factory());
     List<Future<List<HindsightClient.RecalledMemory>>> futures = new ArrayList<>();
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+    long deadline = System.nanoTime() + RECALL_TIMEOUT_NANOS;
     try {
       for (Bank bank : banks)
         futures.add(executor.submit(() -> client.recall(bank.bankId(), query)));

@@ -2,25 +2,25 @@ package io.breland.bbagent.server.agent;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseFunctionToolCall;
 import com.openai.models.responses.ResponseInputItem;
 import com.openai.models.responses.ResponseOutputItem;
+import com.openai.models.responses.ResponseOutputText;
 import io.breland.bbagent.server.agent.reactions.MessageReactionSupport;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public final class AgentResponseHelper {
-  private static final ObjectMapper TOOL_ARGUMENT_MAPPER = new ObjectMapper();
   private static final Pattern TEXT_TOOL_CALL_PATTERN =
       Pattern.compile("(?im)^\\s*call:([a-zA-Z0-9_\\-.]+)\\s*\\{(.*)}\\s*$");
   private static final Pattern TEXT_TOOL_ARG_DELIMITER =
@@ -41,12 +41,8 @@ public final class AgentResponseHelper {
     if (response == null) {
       return List.of();
     }
-    List<ResponseFunctionToolCall> calls = new ArrayList<>();
-    for (ResponseOutputItem item : response.output()) {
-      if (item.functionCall().isPresent()) {
-        calls.add(item.functionCall().get());
-      }
-    }
+    List<ResponseFunctionToolCall> calls =
+        response.output().stream().flatMap(item -> item.functionCall().stream()).toList();
     if (!calls.isEmpty()) {
       return calls;
     }
@@ -93,15 +89,18 @@ public final class AgentResponseHelper {
     return ResponseInputItem.ofFunctionCall(builder.build());
   }
 
-  public static String extractResponseText(Response response) {
-    if (response == null) {
-      return "";
-    }
+  public static Stream<ResponseOutputText> outputTextParts(Response response) {
+    if (response == null) return Stream.empty();
     return response.output().stream()
         .flatMap(item -> item.message().stream())
         .flatMap(message -> message.content().stream())
-        .filter(content -> content.isOutputText() && content.asOutputText().isValid())
-        .map(content -> content.asOutputText().text())
+        .flatMap(content -> content.outputText().stream());
+  }
+
+  public static String extractResponseText(Response response) {
+    return outputTextParts(response)
+        .filter(ResponseOutputText::isValid)
+        .map(ResponseOutputText::text)
         .collect(Collectors.joining(" "))
         .trim();
   }
@@ -172,24 +171,18 @@ public final class AgentResponseHelper {
       if (!matcher.matches()) {
         continue;
       }
-      String toolName = matcher.group(1).trim();
-      String rawArgs = matcher.group(2).trim();
-      Map<String, String> args = parseToolArgs(rawArgs);
       calls.add(
           ResponseFunctionToolCall.builder()
               .callId("text-call-" + UUID.randomUUID())
-              .name(toolName)
-              .arguments(toJsonObject(args))
+              .name(matcher.group(1))
+              .arguments(parseToolArgs(matcher.group(2).trim()))
               .build());
     }
     return calls;
   }
 
-  private static Map<String, String> parseToolArgs(String rawArgs) {
-    Map<String, String> values = new LinkedHashMap<>();
-    if (rawArgs == null || rawArgs.isBlank()) {
-      return values;
-    }
+  private static String parseToolArgs(String rawArgs) {
+    var values = JsonNodeFactory.instance.objectNode();
     for (String pair : TEXT_TOOL_ARG_DELIMITER.split(rawArgs)) {
       String[] parts = pair.split("\\s*:\\s*", 2);
       if (parts.length != 2) {
@@ -201,7 +194,7 @@ public final class AgentResponseHelper {
         values.put(key, value);
       }
     }
-    return values;
+    return values.toString();
   }
 
   private static String stripOptionalQuotes(String value) {
@@ -213,13 +206,5 @@ public final class AgentResponseHelper {
       return value.substring(1, value.length() - 1);
     }
     return value;
-  }
-
-  private static String toJsonObject(Map<String, String> args) {
-    try {
-      return TOOL_ARGUMENT_MAPPER.writeValueAsString(args);
-    } catch (Exception e) {
-      throw new IllegalStateException("Unable to encode text tool call arguments", e);
-    }
   }
 }

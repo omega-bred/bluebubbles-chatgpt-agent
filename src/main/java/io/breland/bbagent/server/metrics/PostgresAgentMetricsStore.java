@@ -6,19 +6,15 @@ import io.breland.bbagent.server.agent.persistence.metrics.AgentToolMetricEntity
 import io.breland.bbagent.server.agent.persistence.metrics.AgentToolMetricRepository;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 public class PostgresAgentMetricsStore implements AgentMetricsStore {
 
   private final AgentMessageMetricRepository messageRepository;
   private final AgentToolMetricRepository toolRepository;
-
-  public PostgresAgentMetricsStore(
-      AgentMessageMetricRepository messageRepository, AgentToolMetricRepository toolRepository) {
-    this.messageRepository = messageRepository;
-    this.toolRepository = toolRepository;
-  }
 
   @Override
   public void saveMessageMetric(AgentMessageMetric metric) {

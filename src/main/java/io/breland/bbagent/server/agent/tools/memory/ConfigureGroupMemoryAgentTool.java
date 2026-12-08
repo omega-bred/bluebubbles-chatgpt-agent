@@ -8,8 +8,10 @@ import io.breland.bbagent.server.agent.memory.ConversationMemorySettingsService.
 import io.breland.bbagent.server.agent.tools.AgentTool;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 
+@RequiredArgsConstructor
 public class ConfigureGroupMemoryAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "configure_group_memory";
 
@@ -21,10 +23,6 @@ public class ConfigureGroupMemoryAgentTool implements ToolProvider {
               description = "True to enable prospective group memory; false to disable it.",
               requiredMode = Schema.RequiredMode.REQUIRED)
           boolean enabled) {}
-
-  public ConfigureGroupMemoryAgentTool(ConversationMemorySettingsService settingsService) {
-    this.settingsService = settingsService;
-  }
 
   @Override
   public AgentTool getTool() {

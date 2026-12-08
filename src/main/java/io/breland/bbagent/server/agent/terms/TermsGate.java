@@ -6,7 +6,6 @@ import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.account.AgentAccountResolver;
 import io.breland.bbagent.server.agent.profile.AgentProfileService;
 import io.breland.bbagent.server.agent.transport.OutgoingTextMessage;
-import java.util.Locale;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -133,11 +132,7 @@ public final class TermsGate {
     if (StringUtils.isBlank(text)) {
       return false;
     }
-    String normalized =
-        text.trim().toLowerCase(Locale.ROOT).replaceAll("[\\p{Punct}\\s]+", " ").trim();
-    if (StringUtils.isBlank(normalized)) {
-      return false;
-    }
+    String normalized = TermsAgreementValidator.normalizeAgreement(text);
     return Strings.CS.equalsAny(
             normalized, "y", "yes", "yeah", "yep", "sure", "ok", "okay", "agreed", "affirmative")
         || Strings.CS.containsAny(normalized, "i agree", "i accept", "sounds good")

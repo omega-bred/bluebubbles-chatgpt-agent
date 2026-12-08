@@ -12,7 +12,6 @@ import io.breland.bbagent.generated.bluebubblesclient.api.V1ContactApi;
 import io.breland.bbagent.generated.bluebubblesclient.api.V1MessageApi;
 import io.breland.bbagent.generated.bluebubblesclient.model.ApiV1ChatChatGuidMessageGet200ResponseDataInner;
 import io.breland.bbagent.server.agent.AgentOutboundService;
-import io.breland.bbagent.server.agent.AgentWorkflowContext;
 import io.breland.bbagent.server.agent.BBMessageAgent;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.tools.ToolContext;
@@ -28,13 +27,13 @@ import org.mockito.Mockito;
 class PollAgentToolTest {
 
   private final ObjectMapper mapper = new ObjectMapper();
+  private final CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
 
   @Test
   void sendPollUsesCurrentConversationAndReturnsPollJson() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     IncomingMessage message =
         plainIncomingMessage("iMessage;-;+15555550123", "request-guid", "send a poll");
-    ToolContext context = toolContext(message, null);
+    ToolContext context = toolContext(message);
     JsonNode args =
         mapper.readTree(
             """
@@ -57,10 +56,9 @@ class PollAgentToolTest {
 
   @Test
   void sendPollAcceptsStringOptions() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     IncomingMessage message =
         plainIncomingMessage("iMessage;-;+15555550123", "request-guid", "send a poll");
-    ToolContext context = toolContext(message, null);
+    ToolContext context = toolContext(message);
     JsonNode args =
         mapper.readTree(
             """
@@ -79,25 +77,23 @@ class PollAgentToolTest {
 
   @Test
   void repeatedSendCallsReuseOutcomeAndNewRequestsCanSend() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     var tool = new SendPollAgentTool(wrapper).getTool();
     var args = mapper.readTree("{\"title\":\"Dinner?\",\"options\":[\"Sushi\",\"Pizza\"]}");
-    var context = toolContext(plainIncomingMessage("chat", "request-1", "send a poll"), null);
+    var context = toolContext(plainIncomingMessage("chat", "request-1", "send a poll"));
     String first = tool.handler().apply(context, args);
     assertEquals(first, tool.handler().apply(context, args));
     assertEquals(1, wrapper.sendCount);
     tool.handler()
-        .apply(toolContext(plainIncomingMessage("chat", "request-2", "another poll"), null), args);
+        .apply(toolContext(plainIncomingMessage("chat", "request-2", "another poll")), args);
     assertEquals(2, wrapper.sendCount);
   }
 
   @Test
   void uncertainSendIsNotRetriedEvenWithChangedArguments() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     wrapper.failSendPoll = true;
     var tool = new SendPollAgentTool(wrapper).getTool();
     var args = mapper.readTree("{\"title\":\"Dinner?\",\"options\":[\"Sushi\",\"Pizza\"]}");
-    var context = toolContext(plainIncomingMessage("chat", "request-1", "send a poll"), null);
+    var context = toolContext(plainIncomingMessage("chat", "request-1", "send a poll"));
     String first = tool.handler().apply(context, args);
     assertTrue(first.contains("may already have been sent"));
     assertTrue(first.contains("Do not retry"));
@@ -108,28 +104,20 @@ class PollAgentToolTest {
 
   @Test
   void pollUpdateCannotCreateAnotherPoll() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     var args = mapper.readTree("{\"title\":\"Dinner?\",\"options\":[\"Sushi\",\"Pizza\"]}");
     String output =
         new SendPollAgentTool(wrapper)
             .getTool()
             .handler()
-            .apply(toolContext(incomingMessage("chat", "existing-poll", null), null), args);
+            .apply(toolContext(incomingMessage("chat", "existing-poll", null)), args);
     assertTrue(output.contains("this is a poll update"));
     assertEquals(0, wrapper.sendCount);
   }
 
   @Test
   void readPollDefaultsToAssociatedPollGuid() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     IncomingMessage message = incomingMessage("iMessage;-;+15555550123", "poll-guid", null);
-    ToolContext context = toolContext(message, null);
-
-    String output =
-        new ReadPollAgentTool(wrapper)
-            .getTool()
-            .handler()
-            .apply(context, mapper.createObjectNode());
+    String output = readPoll(message);
 
     assertEquals(List.of("poll-guid"), wrapper.readPollGuids);
     assertTrue(output.contains("\"messageGuid\":\"poll-guid\""));
@@ -137,7 +125,6 @@ class PollAgentToolTest {
 
   @Test
   void readPollFormatsOptionLabelsAndVotesForModel() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     wrapper.pollReadResponse =
         mapper.readTree(
             """
@@ -154,13 +141,7 @@ class PollAgentToolTest {
             }
             """);
     IncomingMessage message = incomingMessage("iMessage;-;+15555550123", "poll-guid", null);
-    ToolContext context = toolContext(message, null);
-
-    String output =
-        new ReadPollAgentTool(wrapper)
-            .getTool()
-            .handler()
-            .apply(context, mapper.createObjectNode());
+    String output = readPoll(message);
 
     assertTrue(output.contains("Title: Dinner?"));
     assertTrue(output.contains("Sushi - 0 votes"));
@@ -171,7 +152,6 @@ class PollAgentToolTest {
 
   @Test
   void readPollFormatsMultiSelectVotesWithOptionLabels() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     wrapper.pollReadResponse =
         mapper.readTree(
             """
@@ -190,13 +170,7 @@ class PollAgentToolTest {
             }
             """);
     IncomingMessage message = incomingMessage("iMessage;-;+18033861737", "poll-guid", null);
-    ToolContext context = toolContext(message, null);
-
-    String output =
-        new ReadPollAgentTool(wrapper)
-            .getTool()
-            .handler()
-            .apply(context, mapper.createObjectNode());
+    String output = readPoll(message);
 
     assertTrue(output.contains("Title: (untitled)"));
     assertTrue(output.contains("O1 - 0 votes"));
@@ -207,7 +181,6 @@ class PollAgentToolTest {
 
   @Test
   void readPollFindsLatestPollInRecentConversationWhenCurrentMessageIsPlainText() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     wrapper.historyMessages =
         List.of(
             historyMessage("question-guid", null, null),
@@ -215,13 +188,7 @@ class PollAgentToolTest {
             historyMessage("older-poll-guid", pollBundleId(), null));
     IncomingMessage message =
         plainIncomingMessage("any;-;+15555550123", "question-guid", "what were the results?");
-    ToolContext context = toolContext(message, null);
-
-    String output =
-        new ReadPollAgentTool(wrapper)
-            .getTool()
-            .handler()
-            .apply(context, mapper.createObjectNode());
+    String output = readPoll(message);
 
     assertEquals("any;-;+15555550123", wrapper.lastHistoryChatGuid);
     assertEquals("poll-root-guid", wrapper.lastReadPollGuid);
@@ -230,7 +197,6 @@ class PollAgentToolTest {
 
   @Test
   void readPollFallsBackWhenCurrentReplyTargetIsNotPoll() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     wrapper.historyMessages =
         List.of(
             historyMessage("question-guid", null, null),
@@ -239,13 +205,7 @@ class PollAgentToolTest {
     IncomingMessage message =
         plainIncomingMessage(
             "any;-;+15555550123", "question-guid", "what were the results?", "plain-reply-guid");
-    ToolContext context = toolContext(message, null);
-
-    String output =
-        new ReadPollAgentTool(wrapper)
-            .getTool()
-            .handler()
-            .apply(context, mapper.createObjectNode());
+    String output = readPoll(message);
 
     assertEquals(List.of("plain-reply-guid", "poll-root-guid"), wrapper.readPollGuids);
     assertEquals("poll-root-guid", wrapper.lastReadPollGuid);
@@ -254,7 +214,6 @@ class PollAgentToolTest {
 
   @Test
   void readPollFallsBackFromExplicitPollUpdateGuidToAssociatedHistoryPoll() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     wrapper.historyMessages =
         List.of(
             historyMessage("newer-vote-guid", pollBundleId(), "newer-poll-root-guid"),
@@ -262,7 +221,7 @@ class PollAgentToolTest {
     wrapper.failingReadPollGuids.add("vote-guid");
     IncomingMessage message =
         plainIncomingMessage("any;-;+15555550123", "question-guid", "read the poll");
-    ToolContext context = toolContext(message, null);
+    ToolContext context = toolContext(message);
     JsonNode args = mapper.readTree("{\"message_guid\":\"vote-guid\"}");
 
     String output = new ReadPollAgentTool(wrapper).getTool().handler().apply(context, args);
@@ -274,15 +233,8 @@ class PollAgentToolTest {
 
   @Test
   void readPollNormalizesTapbackStyleMessageGuid() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     IncomingMessage message = incomingMessage("iMessage;-;+15555550123", "p:0/poll-guid", null);
-    ToolContext context = toolContext(message, null);
-
-    String output =
-        new ReadPollAgentTool(wrapper)
-            .getTool()
-            .handler()
-            .apply(context, mapper.createObjectNode());
+    String output = readPoll(message);
 
     assertEquals(List.of("poll-guid"), wrapper.readPollGuids);
     assertTrue(output.contains("\"messageGuid\":\"poll-guid\""));
@@ -290,29 +242,28 @@ class PollAgentToolTest {
 
   @Test
   void readPollReturnsToolMessageWhenBlueBubblesFails() throws Exception {
-    CapturingBBHttpClientWrapper wrapper = new CapturingBBHttpClientWrapper(mapper);
     wrapper.failReadPoll = true;
     IncomingMessage message = incomingMessage("iMessage;-;+15555550123", "poll-guid", null);
-    ToolContext context = toolContext(message, null);
-
-    String output =
-        new ReadPollAgentTool(wrapper)
-            .getTool()
-            .handler()
-            .apply(context, mapper.createObjectNode());
+    String output = readPoll(message);
 
     assertEquals(List.of("poll-guid", "message-guid"), wrapper.readPollGuids);
     assertTrue(output.contains("could not read poll"));
     assertTrue(output.contains("poll-guid"));
   }
 
-  private ToolContext toolContext(IncomingMessage message, AgentWorkflowContext workflowContext) {
+  private String readPoll(IncomingMessage message) {
+    return new ReadPollAgentTool(wrapper)
+        .getTool()
+        .handler()
+        .apply(toolContext(message), mapper.createObjectNode());
+  }
+
+  private ToolContext toolContext(IncomingMessage message) {
     AgentOutboundService outboundService = Mockito.mock(AgentOutboundService.class);
     when(outboundService.consumeMessageResponseQuota(eq(message), isNull())).thenReturn(true);
     return ToolContextFixture.with(message)
         .outboundService(outboundService)
         .objectMapper(mapper)
-        .workflowContext(workflowContext)
         .build();
   }
 

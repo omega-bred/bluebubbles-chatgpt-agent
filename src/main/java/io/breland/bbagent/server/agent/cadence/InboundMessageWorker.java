@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 @Profile("!test")
 @Slf4j
+@RequiredArgsConstructor
 public class InboundMessageWorker {
   private static final int PARALLELISM = 2;
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -23,13 +25,6 @@ public class InboundMessageWorker {
   private final InboundMessageInbox inbox;
   private final BBMessageAgent agent;
   private final CadenceWorkflowLauncher launcher;
-
-  public InboundMessageWorker(
-      InboundMessageInbox inbox, BBMessageAgent agent, CadenceWorkflowLauncher launcher) {
-    this.inbox = inbox;
-    this.agent = agent;
-    this.launcher = launcher;
-  }
 
   @Scheduled(fixedDelayString = "PT0.25S")
   public void poll() {

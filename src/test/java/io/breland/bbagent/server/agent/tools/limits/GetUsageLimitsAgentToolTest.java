@@ -10,7 +10,6 @@ import io.breland.bbagent.server.agent.tools.ToolContextFixture;
 import io.breland.bbagent.server.ratelimit.MessageResponseRateLimitService;
 import io.breland.bbagent.server.ratelimit.RateLimitStatus;
 import java.time.Instant;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -20,7 +19,8 @@ class GetUsageLimitsAgentToolTest {
   void serializesUsageLimitResponseWithStableSnakeCaseFields() {
     MessageResponseRateLimitService rateLimits =
         Mockito.mock(MessageResponseRateLimitService.class);
-    IncomingMessage message = message();
+    IncomingMessage message =
+        ToolContextFixture.message("iMessage;+;chat-1", "how much usage do I have left?");
     when(rateLimits.statusFor(message))
         .thenReturn(
             new MessageResponseRateLimitService.MessageResponseLimitStatus(
@@ -46,20 +46,5 @@ class GetUsageLimitsAgentToolTest {
     assertTrue(output.contains("\"window_start\":\"2026-04-01T00:00:00Z\""));
     assertTrue(output.contains("\"window_end\":\"2026-05-01T00:00:00Z\""));
     assertTrue(output.contains("\"user_facing_text\""));
-  }
-
-  private IncomingMessage message() {
-    return new IncomingMessage(
-        "iMessage;+;chat-1",
-        "msg-1",
-        null,
-        "how much usage do I have left?",
-        false,
-        "iMessage",
-        "Alice",
-        false,
-        Instant.now(),
-        List.of(),
-        false);
   }
 }

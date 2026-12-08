@@ -4,14 +4,15 @@ import com.openai.models.responses.ResponseInputContent;
 import com.openai.models.responses.ResponseInputFile;
 import com.openai.models.responses.ResponseInputImage;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
-import io.breland.bbagent.server.agent.tools.wallart.WallartImageInputs;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
+import io.breland.bbagent.server.agent.transport.bb.TemporaryAttachment;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.lang.Nullable;
@@ -19,16 +20,12 @@ import org.springframework.stereotype.Component;
 
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public final class AgentAttachmentInputBuilder {
   private static final int MAX_IMAGE_ATTACHMENTS = 4;
   private static final int MAX_FILE_ATTACHMENTS = 4;
-  private static final int MAX_DOWNLOADED_IMAGE_BYTES = 10 * 1024 * 1024;
 
   private final BBHttpClientWrapper bbHttpClientWrapper;
-
-  public AgentAttachmentInputBuilder(BBHttpClientWrapper bbHttpClientWrapper) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-  }
 
   ResolvedAttachments resolve(IncomingMessage message) {
     if (message == null || message.attachments() == null || message.attachments().isEmpty()) {
@@ -48,9 +45,8 @@ public final class AgentAttachmentInputBuilder {
   }
 
   List<String> resolveImageReferences(IncomingMessage message) {
-    if (message == null || message.attachments() == null) return List.of();
-    return message.attachments().stream()
-        .filter(IncomingAttachment::mayBeImage)
+    if (message == null) return List.of();
+    return IncomingAttachment.imageCandidates(message.attachments())
         .map(
             attachment ->
                 StringUtils.isNotBlank(attachment.guid())
@@ -74,8 +70,7 @@ public final class AgentAttachmentInputBuilder {
     if (StringUtils.isNotBlank(attachment.url())) {
       return Optional.of(attachment.url());
     }
-    return loadAttachmentData(attachment)
-        .map(data -> dataUrl(defaultMimeType(data.mimeType()), data.base64()));
+    return loadAttachmentData(attachment).map(data -> dataUrl(data.mimeType(), data.base64()));
   }
 
   private Optional<ResponseInputFile> resolveAttachmentFile(IncomingAttachment attachment) {
@@ -92,9 +87,6 @@ public final class AgentAttachmentInputBuilder {
   }
 
   private Optional<AttachmentData> loadAttachmentData(IncomingAttachment attachment) {
-    if (attachment == null) {
-      return Optional.empty();
-    }
     Optional<AttachmentData> downloaded = downloadAttachmentData(attachment);
     if (downloaded.isPresent()) {
       return downloaded;
@@ -117,52 +109,45 @@ public final class AgentAttachmentInputBuilder {
     if (StringUtils.isBlank(attachment.guid())) {
       return Optional.empty();
     }
-    Path path = null;
     try {
       boolean resizePhoto =
           isImageMime(attachment.mimeType())
               && !"image/gif".equalsIgnoreCase(attachment.mimeType())
               && !"image/webp".equalsIgnoreCase(attachment.mimeType());
-      path =
+      Path path =
           resizePhoto
               ? bbHttpClientWrapper.getImageAttachment(attachment.guid())
               : bbHttpClientWrapper.getAttachment(attachment.guid());
       if (path == null) {
         return Optional.empty();
       }
-      if (isImageMime(attachment.mimeType())) {
-        // original=0 can return JPEG/PNG for an attachment still labelled HEIC in metadata.
-        // Inspect bounded bytes rather than relabelling converted content with that original MIME.
-        if (Files.size(path) > MAX_DOWNLOADED_IMAGE_BYTES) return Optional.empty();
-        byte[] bytes;
-        try (var input = Files.newInputStream(path)) {
-          bytes = input.readNBytes(MAX_DOWNLOADED_IMAGE_BYTES + 1);
+      try (var download = new TemporaryAttachment(path)) {
+        if (isImageMime(attachment.mimeType())) {
+          // original=0 can return JPEG/PNG for metadata still labelled HEIC.
+          return download
+              .readWithinLimit(ChatImage.MAX_BYTES)
+              .map(bytes -> modelImageData(bytes, attachment.filename()));
         }
-        if (bytes.length > MAX_DOWNLOADED_IMAGE_BYTES) return Optional.empty();
-        String preservedMime = preservedModelImageMime(bytes);
-        if (preservedMime != null)
-          return Optional.of(
-              new AttachmentData(
-                  Base64.getEncoder().encodeToString(bytes), preservedMime, attachment.filename()));
-        var image = WallartImageInputs.normalizePhoto(bytes);
-        if (image.bytes().length > MAX_DOWNLOADED_IMAGE_BYTES) return Optional.empty();
+        String mimeType =
+            StringUtils.getIfBlank(attachment.mimeType(), () -> probeContentType(path));
+        String filename = path.getFileName() == null ? null : path.getFileName().toString();
         return Optional.of(
             new AttachmentData(
-                Base64.getEncoder().encodeToString(image.bytes()),
-                image.mimeType(),
-                attachment.filename()));
+                Base64.getEncoder().encodeToString(Files.readAllBytes(path)), mimeType, filename));
       }
-      String mimeType = StringUtils.defaultIfBlank(attachment.mimeType(), probeContentType(path));
-      String filename = path.getFileName() == null ? null : path.getFileName().toString();
-      return Optional.of(
-          new AttachmentData(
-              Base64.getEncoder().encodeToString(Files.readAllBytes(path)), mimeType, filename));
     } catch (Exception e) {
       log.warn("Failed to download attachment {}", attachment.guid(), e);
       return Optional.empty();
-    } finally {
-      deleteIfExists(path);
     }
+  }
+
+  private static AttachmentData modelImageData(byte[] bytes, @Nullable String filename) {
+    String preservedMime = preservedModelImageMime(bytes);
+    if (preservedMime != null) {
+      return new AttachmentData(Base64.getEncoder().encodeToString(bytes), preservedMime, filename);
+    }
+    ChatImage image = ChatImage.normalizePhoto(bytes);
+    return new AttachmentData(image.base64(), image.mimeType(), filename);
   }
 
   private static @Nullable String preservedModelImageMime(byte[] bytes) {
@@ -187,7 +172,7 @@ public final class AgentAttachmentInputBuilder {
     return mimeType != null && !mimeType.startsWith("image/");
   }
 
-  private static String dataUrl(String mimeType, String base64) {
+  private static String dataUrl(@Nullable String mimeType, String base64) {
     return "data:" + defaultMimeType(mimeType) + ";base64," + base64.trim();
   }
 
@@ -197,12 +182,11 @@ public final class AgentAttachmentInputBuilder {
 
   private static String defaultFilename(
       @Nullable String resolvedFilename, @Nullable String fallback) {
-    return StringUtils.defaultIfBlank(
-        StringUtils.defaultIfBlank(resolvedFilename, fallback), "attachment");
+    return StringUtils.firstNonBlank(resolvedFilename, fallback, "attachment");
   }
 
   private static @Nullable String mimeType(String dataUrl) {
-    if (!StringUtils.startsWith(dataUrl, "data:")) {
+    if (!dataUrl.startsWith("data:")) {
       return null;
     }
     return StringUtils.defaultIfEmpty(StringUtils.substringBetween(dataUrl, "data:", ";"), null);
@@ -213,17 +197,6 @@ public final class AgentAttachmentInputBuilder {
       return Files.probeContentType(path);
     } catch (Exception ignored) {
       return null;
-    }
-  }
-
-  private static void deleteIfExists(@Nullable Path path) {
-    if (path == null) {
-      return;
-    }
-    try {
-      Files.deleteIfExists(path);
-    } catch (Exception ignored) {
-      // best effort cleanup
     }
   }
 

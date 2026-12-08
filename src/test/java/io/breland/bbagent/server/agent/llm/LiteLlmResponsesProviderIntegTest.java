@@ -24,23 +24,49 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+@Tag("live")
+@Timeout(120)
 class LiteLlmResponsesProviderIntegTest {
+  private static final String SMOKE_TOOL = "local_litellm_smoke_tool";
   private static final String ENABLE_FLAG = "BBAGENT_LITELLM_INTEG_TEST";
   private static final String ANTHROPIC_EXPECTED_TOKEN = "LITELLM_ANTHROPIC_OK";
   private static final String OPENROUTER_GLM_MODEL = "openrouter/z-ai/glm-5.2";
   private static final String OPENROUTER_GLM_EXPECTED_TOKEN = "LITELLM_OPENROUTER_GLM_OK";
 
-  @Test
-  @Timeout(120)
-  void anthropicClaudeRespondsThroughLiteLlmResponsesProvider() {
+  private OpenAiResponsesLlmProvider provider;
+
+  @BeforeEach
+  void configureLiveProvider() {
     assumeTrue(
         Boolean.parseBoolean(setting(ENABLE_FLAG)),
         "Set " + ENABLE_FLAG + "=true to run the live LiteLLM smoke test");
     requireRealLiteLlmSettings();
 
+    OpenAIClient client =
+        OpenAIOkHttpClient.fromEnv().withOptions(b -> b.timeout(Duration.ofSeconds(90)));
+    provider =
+        new OpenAiResponsesLlmProvider(
+            openAiClientProvider(client), ModelPickerTestSupport.standard());
+  }
+
+  private static ModelAccessService.ModelAccess standardAccess() {
+    return new ModelAccessService.ModelAccess(
+        "account-litellm-test",
+        false,
+        ModelAccessService.STANDARD_MODEL_KEY,
+        ModelAccessService.STANDARD_MODEL_LABEL,
+        OPENROUTER_GLM_MODEL,
+        false,
+        List.of());
+  }
+
+  @Test
+  void anthropicClaudeRespondsThroughLiteLlmResponsesProvider() {
     ModelAccessService.ModelAccess access =
         new ModelAccessService.ModelAccess(
             "account-litellm-test",
@@ -56,22 +82,8 @@ class LiteLlmResponsesProviderIntegTest {
   }
 
   @Test
-  @Timeout(120)
   void openRouterGlmRespondsForStandardAccountThroughLiteLlmResponsesProvider() {
-    assumeTrue(
-        Boolean.parseBoolean(setting(ENABLE_FLAG)),
-        "Set " + ENABLE_FLAG + "=true to run the live LiteLLM smoke test");
-    requireRealLiteLlmSettings();
-
-    ModelAccessService.ModelAccess access =
-        new ModelAccessService.ModelAccess(
-            "account-litellm-test",
-            false,
-            ModelAccessService.STANDARD_MODEL_KEY,
-            ModelAccessService.STANDARD_MODEL_LABEL,
-            OPENROUTER_GLM_MODEL,
-            false,
-            List.of());
+    var access = standardAccess();
 
     assertModelResponds(
         access,
@@ -80,33 +92,16 @@ class LiteLlmResponsesProviderIntegTest {
   }
 
   @Test
-  @Timeout(120)
   void openRouterGlmCompletesAfterToolCallThroughLiteLlmResponsesProvider() {
-    assumeTrue(
-        Boolean.parseBoolean(setting(ENABLE_FLAG)),
-        "Set " + ENABLE_FLAG + "=true to run the live LiteLLM smoke test");
-    requireRealLiteLlmSettings();
-
-    OpenAIClient client =
-        OpenAIOkHttpClient.fromEnv().withOptions(b -> b.timeout(Duration.ofSeconds(90)));
-    OpenAiResponsesLlmProvider provider =
-        new OpenAiResponsesLlmProvider(
-            openAiClientProvider(client), ModelPickerTestSupport.standard());
-    ModelAccessService.ModelAccess access =
-        new ModelAccessService.ModelAccess(
-            "account-litellm-test",
-            false,
-            ModelAccessService.STANDARD_MODEL_KEY,
-            ModelAccessService.STANDARD_MODEL_LABEL,
-            OPENROUTER_GLM_MODEL,
-            false,
-            List.of());
+    var access = standardAccess();
     List<ResponseInputItem> input =
         new ArrayList<>(
             List.of(
                 inputMessage(
                     EasyInputMessage.Role.DEVELOPER,
-                    "Call local_litellm_smoke_tool exactly once. After it returns, reply with "
+                    "Call "
+                        + SMOKE_TOOL
+                        + " exactly once. After it returns, reply with "
                         + OPENROUTER_GLM_EXPECTED_TOKEN
                         + "."),
                 inputMessage(EasyInputMessage.Role.USER, "Call the tool now.")));
@@ -134,13 +129,8 @@ class LiteLlmResponsesProviderIntegTest {
         () -> "Expected GLM to complete after the tool call but got: " + finalResponse);
   }
 
-  private static void assertModelResponds(
+  private void assertModelResponds(
       ModelAccessService.ModelAccess access, String expectedToken, String developerPrompt) {
-    OpenAIClient client =
-        OpenAIOkHttpClient.fromEnv().withOptions(b -> b.timeout(Duration.ofSeconds(90)));
-    OpenAiResponsesLlmProvider provider =
-        new OpenAiResponsesLlmProvider(
-            openAiClientProvider(client), ModelPickerTestSupport.standard());
 
     Response response =
         provider.createResponse(
@@ -179,7 +169,7 @@ class LiteLlmResponsesProviderIntegTest {
 
   private static AgentTool noopTool() {
     return new AgentTool(
-        "local_litellm_smoke_tool",
+        SMOKE_TOOL,
         "No-op tool used only to verify LiteLLM accepts the assistant tool schema.",
         JsonSchemaUtilities.jsonSchema(
             Map.of(

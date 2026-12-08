@@ -70,7 +70,7 @@ public class ProactiveCatchupService {
       MessageResponseRateLimitService responseQuota,
       @Nullable OperationalMetricsService operationalMetricsService,
       @Nullable Clock clock,
-      @Value("${bbagent.memory.group.enabled:false}") boolean groupMemoryEnabled,
+      @Value(ConversationMemorySettingsService.GROUP_MEMORY_ENABLED) boolean groupMemoryEnabled,
       @Value("${bbagent.memory.group.proactive-enabled:false}") boolean proactiveEnabled,
       BackgroundDecisionService decisions) {
     this(

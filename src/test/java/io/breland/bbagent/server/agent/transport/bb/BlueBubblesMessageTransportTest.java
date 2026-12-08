@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -110,191 +111,124 @@ class BlueBubblesMessageTransportTest {
     assertFalse(sent);
   }
 
-  @Test
-  void wrapperDefaultsAnyDirectGuidForRequestOnlySends() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    wrapper.confirmationSnapshots(
-        List.of(sentMessage("iMessage;-;mindstorms6+apple@gmail.com", "hello")));
-    when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
+  @Nested
+  class DirectSend {
+    private static final String DIRECT_CHAT = "iMessage;-;alex+chat@example.com";
+    private static final String ANY_CHAT = "any;-;alex+chat@example.com";
+    private final V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
+    private final SendConfirmingBBHttpClientWrapper wrapper =
+        new SendConfirmingBBHttpClientWrapper(messageApi);
 
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("any;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("hello")
-            .build();
-    assertTrue(wrapper.sendTextDirect(request));
+    private static ApiV1MessageTextPostRequest request(String chatGuid, String text) {
+      return ApiV1MessageTextPostRequest.builder()
+          .chatGuid(chatGuid)
+          .tempGuid("tmp")
+          .message(text)
+          .build();
+    }
 
-    ArgumentCaptor<ApiV1MessageTextPostRequest> requestCaptor =
-        ArgumentCaptor.forClass(ApiV1MessageTextPostRequest.class);
-    verify(messageApi).apiV1MessageTextPost(eq("pw"), requestCaptor.capture());
-    assertEquals("iMessage;-;mindstorms6+apple@gmail.com", requestCaptor.getValue().getChatGuid());
-    assertEquals("any;-;mindstorms6+apple@gmail.com", wrapper.lastMessageLookupChatGuid);
-  }
+    @Test
+    void wrapperDefaultsAnyDirectGuidForRequestOnlySends() {
+      wrapper.confirmationSnapshots(List.of(sentMessage(DIRECT_CHAT, "hello")));
+      when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
 
-  @Test
-  void wrapperSendsMarkdownLinkAsFullUrl() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    String expectedMessage = "Read https://example.com/docs first.";
-    wrapper.confirmationSnapshots(
-        List.of(sentMessage("iMessage;-;mindstorms6+apple@gmail.com", expectedMessage)));
-    when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
+      assertTrue(wrapper.sendTextDirect(request(ANY_CHAT, "hello")));
 
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("iMessage;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("Read [the documentation](https://example.com/docs) first.")
-            .build();
+      ArgumentCaptor<ApiV1MessageTextPostRequest> requestCaptor =
+          ArgumentCaptor.forClass(ApiV1MessageTextPostRequest.class);
+      verify(messageApi).apiV1MessageTextPost(eq("pw"), requestCaptor.capture());
+      assertEquals(DIRECT_CHAT, requestCaptor.getValue().getChatGuid());
+      assertEquals(ANY_CHAT, wrapper.lastMessageLookupChatGuid);
+    }
 
-    assertTrue(wrapper.sendTextDirect(request));
+    @Test
+    void wrapperSendsMarkdownLinkAsFullUrl() {
+      String expectedMessage = "Read https://example.com/docs first.";
+      wrapper.confirmationSnapshots(List.of(sentMessage(DIRECT_CHAT, expectedMessage)));
+      when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
 
-    ArgumentCaptor<ApiV1MessageTextPostRequest> requestCaptor =
-        ArgumentCaptor.forClass(ApiV1MessageTextPostRequest.class);
-    verify(messageApi).apiV1MessageTextPost(eq("pw"), requestCaptor.capture());
-    assertEquals(expectedMessage, requestCaptor.getValue().getMessage());
-  }
+      assertTrue(
+          wrapper.sendTextDirect(
+              request(DIRECT_CHAT, "Read [the documentation](https://example.com/docs) first.")));
 
-  @Test
-  void wrapperReturnsFalseWhenDirectSendFails() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    wrapper.confirmationSnapshots(List.of(), List.of(), List.of());
-    when(messageApi.apiV1MessageTextPost(eq("pw"), any()))
-        .thenReturn(Mono.error(new RuntimeException("boom")));
+      ArgumentCaptor<ApiV1MessageTextPostRequest> requestCaptor =
+          ArgumentCaptor.forClass(ApiV1MessageTextPostRequest.class);
+      verify(messageApi).apiV1MessageTextPost(eq("pw"), requestCaptor.capture());
+      assertEquals(expectedMessage, requestCaptor.getValue().getMessage());
+    }
 
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("iMessage;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("hello")
-            .build();
+    @Test
+    void wrapperReturnsFalseWhenDirectSendFails() {
+      wrapper.confirmationSnapshots(List.of(), List.of(), List.of());
+      when(messageApi.apiV1MessageTextPost(eq("pw"), any()))
+          .thenReturn(Mono.error(new RuntimeException("boom")));
 
-    assertFalse(wrapper.sendTextDirect(request));
-    verify(messageApi, times(3)).apiV1MessageTextPost(eq("pw"), any());
-    assertEquals(3, wrapper.messageLookupCalls);
-  }
+      assertFalse(wrapper.sendTextDirect(request(DIRECT_CHAT, "hello")));
+      verify(messageApi, times(3)).apiV1MessageTextPost(eq("pw"), any());
+      assertEquals(3, wrapper.messageLookupCalls);
+    }
 
-  @Test
-  void wrapperConfirmsDirectSendTimeoutFromChatHistory() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    wrapper.confirmationSnapshots(
-        List.of(sentMessage("iMessage;-;mindstorms6+apple@gmail.com", "hello")));
-    when(messageApi.apiV1MessageTextPost(eq("pw"), any()))
-        .thenReturn(Mono.error(new RuntimeException(new TimeoutException("slow ack"))));
+    @Test
+    void wrapperConfirmsDirectSendTimeoutFromChatHistory() {
+      wrapper.confirmationSnapshots(List.of(sentMessage(DIRECT_CHAT, "hello")));
+      when(messageApi.apiV1MessageTextPost(eq("pw"), any()))
+          .thenReturn(Mono.error(new RuntimeException(new TimeoutException("slow ack"))));
 
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("iMessage;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("hello")
-            .build();
+      assertTrue(wrapper.sendTextDirect(request(DIRECT_CHAT, "hello")));
+      verify(messageApi).apiV1MessageTextPost(eq("pw"), any());
+      assertEquals(1, wrapper.messageLookupCalls);
+    }
 
-    assertTrue(wrapper.sendTextDirect(request));
-    verify(messageApi).apiV1MessageTextPost(eq("pw"), any());
-    assertEquals(1, wrapper.messageLookupCalls);
-  }
+    @Test
+    void wrapperRetriesFailedHistoryLookupWithoutResending() {
+      wrapper.messageLookupFailures(1);
+      wrapper.confirmationSnapshots(List.of(sentMessage(DIRECT_CHAT, "hello")));
+      when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
 
-  @Test
-  void wrapperRetriesFailedHistoryLookupWithoutResending() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    wrapper.messageLookupFailures(1);
-    wrapper.confirmationSnapshots(
-        List.of(sentMessage("iMessage;-;mindstorms6+apple@gmail.com", "hello")));
-    when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
+      assertTrue(wrapper.sendTextDirect(request(DIRECT_CHAT, "hello")));
+      verify(messageApi).apiV1MessageTextPost(eq("pw"), any());
+      assertEquals(2, wrapper.messageLookupCalls);
+    }
 
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("iMessage;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("hello")
-            .build();
+    @Test
+    void wrapperDoesNotResendWhenHistoryLookupRemainsUnavailable() {
+      wrapper.messageLookupFailures(3);
+      when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
 
-    assertTrue(wrapper.sendTextDirect(request));
-    verify(messageApi).apiV1MessageTextPost(eq("pw"), any());
-    assertEquals(2, wrapper.messageLookupCalls);
-  }
+      assertFalse(wrapper.sendTextDirect(request(DIRECT_CHAT, "hello")));
+      verify(messageApi).apiV1MessageTextPost(eq("pw"), any());
+      assertEquals(3, wrapper.messageLookupCalls);
+    }
 
-  @Test
-  void wrapperDoesNotResendWhenHistoryLookupRemainsUnavailable() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    wrapper.messageLookupFailures(3);
-    when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
+    @Test
+    void wrapperRetriesDirectSendUntilChatHistoryConfirms() {
+      wrapper.confirmationSnapshots(List.of(), List.of(sentMessage(DIRECT_CHAT, "hello")));
+      when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
 
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("iMessage;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("hello")
-            .build();
+      assertTrue(wrapper.sendTextDirect(request(DIRECT_CHAT, "hello")));
+      verify(messageApi, times(2)).apiV1MessageTextPost(eq("pw"), any());
+      assertEquals(2, wrapper.messageLookupCalls);
+    }
 
-    assertFalse(wrapper.sendTextDirect(request));
-    verify(messageApi).apiV1MessageTextPost(eq("pw"), any());
-    assertEquals(3, wrapper.messageLookupCalls);
-  }
+    @Test
+    void wrapperRetriesPingWarmupBeforeSending() {
+      wrapper.pingResults(false, true);
+      wrapper.confirmationSnapshots(List.of(sentMessage(DIRECT_CHAT, "hello")));
+      when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
 
-  @Test
-  void wrapperRetriesDirectSendUntilChatHistoryConfirms() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    wrapper.confirmationSnapshots(
-        List.of(), List.of(sentMessage("iMessage;-;mindstorms6+apple@gmail.com", "hello")));
-    when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
+      assertTrue(wrapper.sendTextDirect(request(DIRECT_CHAT, "hello")));
+      assertEquals(2, wrapper.pingCalls);
+      verify(messageApi).apiV1MessageTextPost(eq("pw"), any());
+    }
 
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("iMessage;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("hello")
-            .build();
+    @Test
+    void wrapperReturnsFalseWhenPingWarmupFailsTwice() {
+      wrapper.pingResults(false, false);
 
-    assertTrue(wrapper.sendTextDirect(request));
-    verify(messageApi, times(2)).apiV1MessageTextPost(eq("pw"), any());
-    assertEquals(2, wrapper.messageLookupCalls);
-  }
-
-  @Test
-  void wrapperRetriesPingWarmupBeforeSending() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    wrapper.pingResults(false, true);
-    wrapper.confirmationSnapshots(
-        List.of(sentMessage("iMessage;-;mindstorms6+apple@gmail.com", "hello")));
-    when(messageApi.apiV1MessageTextPost(eq("pw"), any())).thenReturn(Mono.empty());
-
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("iMessage;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("hello")
-            .build();
-
-    assertTrue(wrapper.sendTextDirect(request));
-    assertEquals(2, wrapper.pingCalls);
-    verify(messageApi).apiV1MessageTextPost(eq("pw"), any());
-  }
-
-  @Test
-  void wrapperReturnsFalseWhenPingWarmupFailsTwice() {
-    V1MessageApi messageApi = Mockito.mock(V1MessageApi.class);
-    SendConfirmingBBHttpClientWrapper wrapper = new SendConfirmingBBHttpClientWrapper(messageApi);
-    wrapper.pingResults(false, false);
-
-    ApiV1MessageTextPostRequest request =
-        ApiV1MessageTextPostRequest.builder()
-            .chatGuid("iMessage;-;mindstorms6+apple@gmail.com")
-            .tempGuid("tmp")
-            .message("hello")
-            .build();
-
-    assertFalse(wrapper.sendTextDirect(request));
-    assertEquals(2, wrapper.pingCalls);
-    verify(messageApi, never()).apiV1MessageTextPost(eq("pw"), any());
+      assertFalse(wrapper.sendTextDirect(request(DIRECT_CHAT, "hello")));
+      assertEquals(2, wrapper.pingCalls);
+      verify(messageApi, never()).apiV1MessageTextPost(eq("pw"), any());
+    }
   }
 
   @Test

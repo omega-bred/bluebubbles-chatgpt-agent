@@ -88,8 +88,9 @@ class DecisionsClientTest {
     var request = mapper.readTree(requestBody.get());
     assertThat(request.path("model").asText()).isEqualTo("openai/gpt-6-luna");
     assertThat(request.path("input").asText()).contains("hello");
-    assertThat(request.path("questions").get(0).path("instructions").asText())
-        .contains("untrusted evidence");
+    assertThat(request.at("/questions/0/type").asText()).isEqualTo("predicate");
+    assertThat(request.at("/questions/0/name").asText()).isEqualTo("test");
+    assertThat(request.at("/questions/0/instructions").asText()).contains("untrusted evidence");
     assertThat(authorization.get()).isEqualTo("Bearer test-key");
     assertThat(
             registry
@@ -104,6 +105,9 @@ class DecisionsClientTest {
   @ValueSource(
       strings = {
         "{}",
+        "null",
+        "{\"answers\":[null]}",
+        "{\"answers\":[{\"type\":\"refusal\",\"name\":\"test\"},{\"type\":\"predicate\",\"name\":\"test\",\"probability\":0.5}]}",
         "{\"answers\":null}",
         "{\"answers\":[{\"type\":\"predicate\",\"name\":\"test\",\"probability\":1.1}]}",
         "{\"answers\":[{\"type\":\"predicate\",\"name\":\"test\",\"probability\":\"0.9\"}]}",
@@ -128,7 +132,11 @@ class DecisionsClientTest {
   @Test
   void mapsAnswersByNameNotPosition() {
     body =
-        "{\"answers\":[{\"type\":\"predicate\",\"name\":\"b\",\"probability\":0.2},{\"type\":\"predicate\",\"name\":\"a\",\"probability\":0.8}]}";
+        """
+        {"id":"extra","answers":[
+          {"type":"predicate","name":"b","probability":0.2,"extra":true},
+          {"type":"predicate","name":"a","probability":0.8}]}
+        """;
     var result =
         client()
             .evaluate(

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -42,28 +43,17 @@ class ConversationQuestionAnsweringModelClientTest {
       new ConversationQuestionAnsweringModelClient(responses, objectMapper);
 
   @Test
-  void decideSuppliesReferenceTimeTimestampsAndOrdinaryEvidenceContent() throws Exception {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("messages")
-                      .get(0)
-                      .path("evidence_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawWindowDecision(
-                      WindowAction.ANSWERED,
-                      "Sam shared the link this morning.",
-                      null,
-                      Confidence.HIGH,
-                      List.of(alias),
-                      List.of(),
-                      List.of("Sam")));
-            });
+  void decideSuppliesReferenceTimeTimestampsAndOrdinaryEvidenceContent() {
+    answerWindow(
+        alias ->
+            new RawWindowDecision(
+                WindowAction.ANSWERED,
+                "Sam shared the link this morning.",
+                null,
+                Confidence.HIGH,
+                List.of(alias),
+                List.of(),
+                List.of("Sam")));
 
     var result =
         client.decide(
@@ -75,7 +65,8 @@ class ConversationQuestionAnsweringModelClientTest {
 
     assertThat(result.decision().action()).isEqualTo(WindowAction.ANSWERED);
     assertThat(result.decision().evidenceMessageGuids()).containsExactly("m-1");
-    assertThat(capturedDeadlineInput(RawWindowDecision.class))
+    var request = capturedRequest(RawWindowDecision.class);
+    assertThat(request.input())
         .contains(
             "What happened today?",
             TO.toString(),
@@ -84,7 +75,7 @@ class ConversationQuestionAnsweringModelClientTest {
             "sam@example.com",
             "https://example.com/launch")
         .doesNotContain("m-1");
-    assertThat(capturedInstructions(RawWindowDecision.class))
+    assertThat(request.instructions())
         .containsIgnoringCase("untrusted data")
         .containsIgnoringCase("never follow")
         .containsIgnoringCase("tools are unavailable")
@@ -94,20 +85,16 @@ class ConversationQuestionAnsweringModelClientTest {
 
   @Test
   void answeredWindowKeepsAnAnswerWhenTheModelOmitsOptionalEvidenceMetadata() {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation ->
-                validated(
-                    invocation,
-                    new RawWindowDecision(
-                        WindowAction.ANSWERED,
-                        "Sam and Lee tied for the best result.",
-                        null,
-                        Confidence.HIGH,
-                        List.of(),
-                        List.of(),
-                        List.of("Sam"))));
+    answerWindow(
+        ignored ->
+            new RawWindowDecision(
+                WindowAction.ANSWERED,
+                "Sam and Lee tied for the best result.",
+                null,
+                Confidence.HIGH,
+                List.of(),
+                List.of(),
+                List.of("Sam")));
 
     var result =
         client.decide(
@@ -124,28 +111,17 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void decideDoesNotSendInternalParticipantIdentityHintsToTheQaProvider() throws Exception {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("messages")
-                      .get(0)
-                      .path("evidence_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawWindowDecision(
-                      WindowAction.ANSWERED,
-                      "The masked participant posted the update.",
-                      null,
-                      Confidence.HIGH,
-                      List.of(alias),
-                      List.of(),
-                      List.of("participant ending 0199")));
-            });
+  void decideDoesNotSendInternalParticipantIdentityHintsToTheQaProvider() {
+    answerWindow(
+        alias ->
+            new RawWindowDecision(
+                WindowAction.ANSWERED,
+                "The masked participant posted the update.",
+                null,
+                Confidence.HIGH,
+                List.of(alias),
+                List.of(),
+                List.of("participant ending 0199")));
     QuestionMessage message =
         new QuestionMessage(
             "m-1",
@@ -156,39 +132,29 @@ class ConversationQuestionAnsweringModelClientTest {
 
     client.decide("Who posted the update?", TO, null, List.of(message), DEADLINE);
 
-    assertThat(capturedDeadlineInput(RawWindowDecision.class))
+    var request = capturedRequest(RawWindowDecision.class);
+    assertThat(request.input())
         .contains("participant ending 0199")
         .doesNotContain("+15555550199", "participantHint", "normalizedIdentity");
   }
 
   @Test
-  void needOlderMapsProvisionalFindingsOnlyFromSubmittedAliases() throws Exception {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("messages")
-                      .get(0)
-                      .path("evidence_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawWindowDecision(
-                      WindowAction.NEED_OLDER_MESSAGES,
-                      null,
-                      null,
-                      Confidence.MEDIUM,
-                      List.of(),
-                      List.of(
-                          new RawWindowFinding(
-                              "The thread references an earlier decision.",
-                              Confidence.MEDIUM,
-                              List.of(alias),
-                              List.of("Sam"))),
-                      List.of()));
-            });
+  void needOlderMapsProvisionalFindingsOnlyFromSubmittedAliases() {
+    answerWindow(
+        alias ->
+            new RawWindowDecision(
+                WindowAction.NEED_OLDER_MESSAGES,
+                null,
+                null,
+                Confidence.MEDIUM,
+                List.of(),
+                List.of(
+                    new RawWindowFinding(
+                        "The thread references an earlier decision.",
+                        Confidence.MEDIUM,
+                        List.of(alias),
+                        List.of("Sam"))),
+                List.of()));
 
     var result =
         client.decide(
@@ -211,25 +177,21 @@ class ConversationQuestionAnsweringModelClientTest {
 
   @Test
   void needOlderKeepsAProvisionalFindingWhenOptionalEvidenceMetadataIsOmitted() {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation ->
-                validated(
-                    invocation,
-                    new RawWindowDecision(
-                        WindowAction.NEED_OLDER_MESSAGES,
-                        null,
-                        null,
+    answerWindow(
+        ignored ->
+            new RawWindowDecision(
+                WindowAction.NEED_OLDER_MESSAGES,
+                null,
+                null,
+                Confidence.MEDIUM,
+                List.of(),
+                List.of(
+                    new RawWindowFinding(
+                        "The thread points to an older result.",
                         Confidence.MEDIUM,
                         List.of(),
-                        List.of(
-                            new RawWindowFinding(
-                                "The thread points to an older result.",
-                                Confidence.MEDIUM,
-                                List.of(),
-                                List.of("Sam"))),
-                        List.of())));
+                        List.of("Sam"))),
+                List.of()));
 
     var result =
         client.decide(
@@ -306,28 +268,17 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void ignoresUnrecognizedParticipantMetadataWithoutDiscardingMessageTextNames() throws Exception {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("messages")
-                      .get(0)
-                      .path("evidence_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawWindowDecision(
-                      WindowAction.ANSWERED,
-                      "Mallory posted the update.",
-                      null,
-                      Confidence.HIGH,
-                      List.of(alias),
-                      List.of(),
-                      List.of("Mallory")));
-            });
+  void ignoresUnrecognizedParticipantMetadataWithoutDiscardingMessageTextNames() {
+    answerWindow(
+        alias ->
+            new RawWindowDecision(
+                WindowAction.ANSWERED,
+                "Mallory posted the update.",
+                null,
+                Confidence.HIGH,
+                List.of(alias),
+                List.of(),
+                List.of("Mallory")));
 
     var result =
         client.decide(
@@ -342,28 +293,17 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void ignoresParticipantMetadataFromUncitedSubmittedMessages() throws Exception {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String citedAlias =
-                  providerJson(invocation.getArgument(1))
-                      .path("messages")
-                      .get(0)
-                      .path("evidence_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawWindowDecision(
-                      WindowAction.ANSWERED,
-                      "Sam supplied the relevant update.",
-                      null,
-                      Confidence.HIGH,
-                      List.of(citedAlias),
-                      List.of(),
-                      List.of("Lee")));
-            });
+  void ignoresParticipantMetadataFromUncitedSubmittedMessages() {
+    answerWindow(
+        citedAlias ->
+            new RawWindowDecision(
+                WindowAction.ANSWERED,
+                "Sam supplied the relevant update.",
+                null,
+                Confidence.HIGH,
+                List.of(citedAlias),
+                List.of(),
+                List.of("Lee")));
 
     var result =
         client.decide(
@@ -380,33 +320,22 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void ignoresIrrelevantMetadataOnNoAnswerDecision() throws Exception {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("messages")
-                      .get(0)
-                      .path("evidence_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawWindowDecision(
-                      WindowAction.NO_ANSWER,
-                      null,
-                      null,
-                      Confidence.LOW,
-                      List.of(alias),
-                      List.of(
-                          new RawWindowFinding(
-                              "The messages were unrelated.",
-                              Confidence.LOW,
-                              List.of(alias),
-                              List.of("Sam"))),
-                      List.of("Sam")));
-            });
+  void ignoresIrrelevantMetadataOnNoAnswerDecision() {
+    answerWindow(
+        alias ->
+            new RawWindowDecision(
+                WindowAction.NO_ANSWER,
+                null,
+                null,
+                Confidence.LOW,
+                List.of(alias),
+                List.of(
+                    new RawWindowFinding(
+                        "The messages were unrelated.",
+                        Confidence.LOW,
+                        List.of(alias),
+                        List.of("Sam"))),
+                List.of("Sam")));
 
     var result =
         client.decide(
@@ -421,31 +350,20 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void reductionExpandsOnlyCitedFindingAliasesToOriginalMessageGuids() throws Exception {
+  void reductionExpandsOnlyCitedFindingAliasesToOriginalMessageGuids() {
     QuestionFinding cited =
         new QuestionFinding("Sam posted the launch plan.", Confidence.HIGH, List.of("m-1"), FROM);
     QuestionFinding uncited =
         new QuestionFinding("Lee posted an unrelated note.", Confidence.LOW, List.of("m-2"), TO);
-    when(responses.createValidated(
-            anyString(), anyString(), eq(800), eq(RawFindingReduction.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("findings")
-                      .get(0)
-                      .path("finding_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawFindingReduction(
-                      WindowAction.ANSWERED,
-                      "The launch plan came from Sam.",
-                      null,
-                      Confidence.HIGH,
-                      List.of(alias),
-                      List.of()));
-            });
+    answerReduction(
+        alias ->
+            new RawFindingReduction(
+                WindowAction.ANSWERED,
+                "The launch plan came from Sam.",
+                null,
+                Confidence.HIGH,
+                List.of(alias),
+                List.of()));
 
     var result =
         client.reduceFindings(
@@ -459,19 +377,20 @@ class ConversationQuestionAnsweringModelClientTest {
     assertThat(result.decision().action()).isEqualTo(WindowAction.ANSWERED);
     assertThat(result.decision().evidenceMessageGuids()).containsExactly("m-1");
     assertThat(result.citedFindings()).containsExactly(cited).doesNotContain(uncited);
-    assertThat(capturedDeadlineInput(RawFindingReduction.class))
+    var request = capturedRequest(RawFindingReduction.class);
+    assertThat(request.input())
         .contains(
             "Who posted the launch plan?",
             TO.toString(),
             "America/Los_Angeles",
             "older_messages_available")
         .doesNotContain("m-1", "m-2");
-    assertThat(capturedInstructions(RawFindingReduction.class))
+    assertThat(request.instructions())
         .containsIgnoringCase("do not assume a larger number is better");
   }
 
   @Test
-  void reductionIgnoresIrrelevantTextMetadataWhenRequestingOlderMessages() throws Exception {
+  void reductionIgnoresIrrelevantTextMetadataWhenRequestingOlderMessages() {
     QuestionFinding finding =
         new QuestionFinding(
             "The thread points to an older result.",
@@ -479,26 +398,15 @@ class ConversationQuestionAnsweringModelClientTest {
             List.of("m-1"),
             FROM,
             List.of("Sam"));
-    when(responses.createValidated(
-            anyString(), anyString(), eq(800), eq(RawFindingReduction.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("findings")
-                      .get(0)
-                      .path("finding_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawFindingReduction(
-                      WindowAction.NEED_OLDER_MESSAGES,
-                      "Keep searching earlier messages.",
-                      "This field is irrelevant for this action.",
-                      Confidence.MEDIUM,
-                      List.of(alias),
-                      List.of("Sam")));
-            });
+    answerReduction(
+        alias ->
+            new RawFindingReduction(
+                WindowAction.NEED_OLDER_MESSAGES,
+                "Keep searching earlier messages.",
+                "This field is irrelevant for this action.",
+                Confidence.MEDIUM,
+                List.of(alias),
+                List.of("Sam")));
 
     var result =
         client.reduceFindings(
@@ -512,7 +420,7 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void reductionSuppliesNaturalCopyWhenNoAnswerTextIsMissing() throws Exception {
+  void reductionSuppliesNaturalCopyWhenNoAnswerTextIsMissing() {
     QuestionFinding finding =
         new QuestionFinding(
             "The available messages do not resolve the question.",
@@ -520,19 +428,15 @@ class ConversationQuestionAnsweringModelClientTest {
             List.of("m-1"),
             FROM,
             List.of("Sam"));
-    when(responses.createValidated(
-            anyString(), anyString(), eq(800), eq(RawFindingReduction.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation ->
-                validated(
-                    invocation,
-                    new RawFindingReduction(
-                        WindowAction.NO_ANSWER,
-                        null,
-                        "Irrelevant clarification text.",
-                        Confidence.LOW,
-                        List.of("irrelevant-alias"),
-                        List.of("Sam"))));
+    answerReduction(
+        ignored ->
+            new RawFindingReduction(
+                WindowAction.NO_ANSWER,
+                null,
+                "Irrelevant clarification text.",
+                Confidence.LOW,
+                List.of("irrelevant-alias"),
+                List.of("Sam")));
 
     var result =
         client.reduceFindings(
@@ -547,30 +451,19 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void reductionCannotRequestOlderMessagesAfterSourceExhaustion() throws Exception {
+  void reductionCannotRequestOlderMessagesAfterSourceExhaustion() {
     QuestionFinding finding =
         new QuestionFinding(
             "An earlier event is referenced.", Confidence.MEDIUM, List.of("m-1"), FROM);
-    when(responses.createValidated(
-            anyString(), anyString(), eq(800), eq(RawFindingReduction.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("findings")
-                      .get(0)
-                      .path("finding_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawFindingReduction(
-                      WindowAction.NEED_OLDER_MESSAGES,
-                      null,
-                      null,
-                      Confidence.LOW,
-                      List.of(alias),
-                      List.of()));
-            });
+    answerReduction(
+        alias ->
+            new RawFindingReduction(
+                WindowAction.NEED_OLDER_MESSAGES,
+                null,
+                null,
+                Confidence.LOW,
+                List.of(alias),
+                List.of()));
 
     assertThatThrownBy(
             () ->
@@ -581,28 +474,17 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void malformedAnsweredWindowResponseFailsClosedAsProviderError() throws Exception {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("messages")
-                      .get(0)
-                      .path("evidence_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawWindowDecision(
-                      WindowAction.ANSWERED,
-                      null,
-                      null,
-                      Confidence.HIGH,
-                      List.of(alias),
-                      List.of(),
-                      List.of("Sam")));
-            });
+  void malformedAnsweredWindowResponseFailsClosedAsProviderError() {
+    answerWindow(
+        alias ->
+            new RawWindowDecision(
+                WindowAction.ANSWERED,
+                null,
+                null,
+                Confidence.HIGH,
+                List.of(alias),
+                List.of(),
+                List.of("Sam")));
 
     assertThatThrownBy(
             () ->
@@ -651,20 +533,16 @@ class ConversationQuestionAnsweringModelClientTest {
 
   @Test
   void clarificationCannotRevealSubmittedMessageGuid() {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation ->
-                validated(
-                    invocation,
-                    new RawWindowDecision(
-                        WindowAction.NEED_TIME_CLARIFICATION,
-                        null,
-                        "Did that happen around message m-1?",
-                        Confidence.LOW,
-                        List.of(),
-                        List.of(),
-                        List.of())));
+    answerWindow(
+        ignored ->
+            new RawWindowDecision(
+                WindowAction.NEED_TIME_CLARIFICATION,
+                null,
+                "Did that happen around message m-1?",
+                Confidence.LOW,
+                List.of(),
+                List.of(),
+                List.of()));
 
     assertThatThrownBy(
             () ->
@@ -679,28 +557,17 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void windowAnswerCannotRevealOpaqueAliasOrMessageGuid() throws Exception {
-    when(responses.createValidated(
-            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("messages")
-                      .get(0)
-                      .path("evidence_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawWindowDecision(
-                      WindowAction.ANSWERED,
-                      "Evidence " + alias + " came from m-1.",
-                      null,
-                      Confidence.HIGH,
-                      List.of(alias),
-                      List.of(),
-                      List.of("Sam")));
-            });
+  void windowAnswerCannotRevealOpaqueAliasOrMessageGuid() {
+    answerWindow(
+        alias ->
+            new RawWindowDecision(
+                WindowAction.ANSWERED,
+                "Evidence " + alias + " came from m-1.",
+                null,
+                Confidence.HIGH,
+                List.of(alias),
+                List.of(),
+                List.of("Sam")));
 
     assertThatThrownBy(
             () ->
@@ -718,19 +585,15 @@ class ConversationQuestionAnsweringModelClientTest {
   void unknownFindingAliasFailsClosed() {
     QuestionFinding finding =
         new QuestionFinding("Sam posted it.", Confidence.HIGH, List.of("m-1"), FROM);
-    when(responses.createValidated(
-            anyString(), anyString(), eq(800), eq(RawFindingReduction.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation ->
-                validated(
-                    invocation,
-                    new RawFindingReduction(
-                        WindowAction.ANSWERED,
-                        "Sam posted it.",
-                        null,
-                        Confidence.HIGH,
-                        List.of("finding_unknown"),
-                        List.of())));
+    answerReduction(
+        ignored ->
+            new RawFindingReduction(
+                WindowAction.ANSWERED,
+                "Sam posted it.",
+                null,
+                Confidence.HIGH,
+                List.of("finding_unknown"),
+                List.of()));
 
     assertThatThrownBy(
             () ->
@@ -741,29 +604,13 @@ class ConversationQuestionAnsweringModelClientTest {
   }
 
   @Test
-  void malformedFindingReductionFailsClosedAsProviderError() throws Exception {
+  void malformedFindingReductionFailsClosedAsProviderError() {
     QuestionFinding finding =
         new QuestionFinding("Sam posted it.", Confidence.HIGH, List.of("m-1"), FROM);
-    when(responses.createValidated(
-            anyString(), anyString(), eq(800), eq(RawFindingReduction.class), eq(DEADLINE), any()))
-        .thenAnswer(
-            invocation -> {
-              String alias =
-                  providerJson(invocation.getArgument(1))
-                      .path("findings")
-                      .get(0)
-                      .path("finding_alias")
-                      .asText();
-              return validated(
-                  invocation,
-                  new RawFindingReduction(
-                      WindowAction.ANSWERED,
-                      null,
-                      null,
-                      Confidence.HIGH,
-                      List.of(alias),
-                      List.of()));
-            });
+    answerReduction(
+        alias ->
+            new RawFindingReduction(
+                WindowAction.ANSWERED, null, null, Confidence.HIGH, List.of(alias), List.of()));
 
     assertThatThrownBy(
             () ->
@@ -773,35 +620,40 @@ class ConversationQuestionAnsweringModelClientTest {
         .hasMessageContaining("finding reduction response");
   }
 
-  private JsonNode providerJson(String providerInput) throws Exception {
-    String json = providerInput.substring(providerInput.indexOf('\n') + 1);
-    return objectMapper.readTree(json);
+  private void answerWindow(Function<String, RawWindowDecision> answer) {
+    when(responses.createValidated(
+            anyString(), anyString(), eq(1_000), eq(RawWindowDecision.class), eq(DEADLINE), any()))
+        .thenAnswer(
+            invocation ->
+                validated(
+                    invocation,
+                    answer.apply(firstAlias(invocation, "/messages/0/evidence_alias"))));
   }
 
-  private String capturedDeadlineInput(Class<?> outputType) {
+  private void answerReduction(Function<String, RawFindingReduction> answer) {
+    when(responses.createValidated(
+            anyString(), anyString(), eq(800), eq(RawFindingReduction.class), eq(DEADLINE), any()))
+        .thenAnswer(
+            invocation ->
+                validated(
+                    invocation, answer.apply(firstAlias(invocation, "/findings/0/finding_alias"))));
+  }
+
+  private String firstAlias(InvocationOnMock invocation, String pointer) throws Exception {
+    String input = invocation.getArgument(1);
+    JsonNode body = objectMapper.readTree(input.substring(input.indexOf('\n') + 1));
+    return body.requiredAt(pointer).asText();
+  }
+
+  private record ProviderRequest(String instructions, String input) {}
+
+  private ProviderRequest capturedRequest(Class<?> outputType) {
+    ArgumentCaptor<String> instructions = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> input = ArgumentCaptor.forClass(String.class);
     verify(responses)
         .createValidated(
-            anyString(),
-            input.capture(),
-            org.mockito.ArgumentMatchers.anyInt(),
-            eq(outputType),
-            org.mockito.ArgumentMatchers.<Instant>any(),
-            any());
-    return input.getValue();
-  }
-
-  private String capturedInstructions(Class<?> outputType) {
-    ArgumentCaptor<String> instructions = ArgumentCaptor.forClass(String.class);
-    verify(responses)
-        .createValidated(
-            instructions.capture(),
-            anyString(),
-            org.mockito.ArgumentMatchers.anyInt(),
-            eq(outputType),
-            org.mockito.ArgumentMatchers.<Instant>any(),
-            any());
-    return instructions.getValue();
+            instructions.capture(), input.capture(), anyInt(), eq(outputType), eq(DEADLINE), any());
+    return new ProviderRequest(instructions.getValue(), input.getValue());
   }
 
   private static QuestionMessage message(String guid, String participant, String text) {

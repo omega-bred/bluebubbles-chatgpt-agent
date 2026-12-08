@@ -8,11 +8,13 @@ import java.nio.file.*;
 import java.time.*;
 import java.util.UUID;
 import org.apache.commons.codec.digest.DigestUtils;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 /** Opt-in contract canary; creates only synthetic banks and removes them in finally. */
 @EnabledIfEnvironmentVariable(named = "HINDSIGHT_SMOKE_BASE_URL", matches = ".+")
+@Tag("live")
 class HindsightLiveIntegTest {
   @Test
   void retainRecallReplaceDeleteAndIsolation() throws Exception {

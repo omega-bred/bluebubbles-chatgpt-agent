@@ -3,87 +3,27 @@ package io.breland.bbagent.server.agent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class IncomingMessageTest {
 
-  @Test
-  void likelyGroupChatUsesGroupFlag() {
-    IncomingMessage message =
-        new IncomingMessage(
-            "iMessage;+;user-1",
-            "msg-1",
-            null,
-            "hello",
-            false,
-            "iMessage",
-            "Alice",
-            true,
-            Instant.now(),
-            List.of(),
-            false);
+  @ParameterizedTest
+  @CsvSource({"iMessage;+;user-1, true", "iMessage;+;chat123, false", "iMessage;+;user-1, false"})
+  void groupFlagIsIndependentOfChatGuid(String chatGuid, boolean group) {
+    IncomingMessage message = blueBubblesMessage(chatGuid, group);
 
-    assertTrue(message.isGroup());
+    assertEquals(group, message.isGroup());
+    assertFalse(message.verifiedBlueBubblesInbound());
+    assertEquals(IncomingMessage.METRIC_TRANSPORT_IMESSAGE, message.metricTransport());
   }
 
   @Test
-  void likelyGroupChatDoesNotInferFromChatGuidPrefixWhenGroupFlagIsFalse() {
-    IncomingMessage message =
-        new IncomingMessage(
-            "iMessage;+;chat123",
-            "msg-1",
-            null,
-            "hello",
-            false,
-            "iMessage",
-            "Alice",
-            false,
-            Instant.now(),
-            List.of(),
-            false);
-
-    assertFalse(message.isGroup());
-  }
-
-  @Test
-  void likelyGroupChatReturnsFalseForDirectChatsWithoutGroupFlag() {
-    IncomingMessage message =
-        new IncomingMessage(
-            "iMessage;+;user-1",
-            "msg-1",
-            null,
-            "hello",
-            false,
-            "iMessage",
-            "Alice",
-            false,
-            Instant.now(),
-            List.of(),
-            false);
-
-    assertFalse(message.isGroup());
-  }
-
-  @Test
-  void metricTransportMapsBlueBubblesToImessageAndPreservesLxmf() {
-    IncomingMessage imessage =
-        new IncomingMessage(
-            IncomingMessage.TRANSPORT_BLUEBUBBLES,
-            "iMessage;+;user-1",
-            "msg-1",
-            null,
-            "hello",
-            false,
-            "iMessage",
-            "Alice",
-            false,
-            Instant.now(),
-            List.of(),
-            false);
+  void metricTransportPreservesLxmf() {
     IncomingMessage lxmf =
         new IncomingMessage(
             IncomingMessage.TRANSPORT_LXMF,
@@ -95,24 +35,24 @@ class IncomingMessageTest {
             "LXMF",
             "abc",
             false,
-            Instant.now(),
+            Instant.EPOCH,
             List.of(),
             false);
 
-    assertEquals(IncomingMessage.METRIC_TRANSPORT_IMESSAGE, imessage.metricTransport());
     assertEquals(IncomingMessage.TRANSPORT_LXMF, lxmf.metricTransport());
+    assertFalse(lxmf.verifiedBlueBubblesInbound());
   }
 
   @Test
   void chatGuidOrNullRequiresNonBlankChatGuid() {
-    IncomingMessage message = messageWithChatGuid(" chat-guid ");
+    IncomingMessage message = blueBubblesMessage(" chat-guid ", false);
 
     assertEquals(" chat-guid ", IncomingMessage.chatGuidOrNull(message));
     assertNull(IncomingMessage.chatGuidOrNull(null));
-    assertNull(IncomingMessage.chatGuidOrNull(messageWithChatGuid(" ")));
+    assertNull(IncomingMessage.chatGuidOrNull(blueBubblesMessage(" ", false)));
   }
 
-  private static IncomingMessage messageWithChatGuid(String chatGuid) {
+  private static IncomingMessage blueBubblesMessage(String chatGuid, boolean group) {
     return new IncomingMessage(
         chatGuid,
         "msg-1",
@@ -121,8 +61,8 @@ class IncomingMessageTest {
         false,
         "iMessage",
         "Alice",
-        false,
-        Instant.now(),
+        group,
+        Instant.EPOCH,
         List.of(),
         false);
   }

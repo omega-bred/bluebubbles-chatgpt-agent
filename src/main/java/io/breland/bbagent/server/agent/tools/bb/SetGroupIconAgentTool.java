@@ -10,16 +10,19 @@ import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.tools.AgentTool;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
+import io.breland.bbagent.server.agent.transport.bb.TemporaryAttachment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 
+@RequiredArgsConstructor
 public class SetGroupIconAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "set_group_icon";
   private final BBHttpClientWrapper bbHttpClientWrapper;
@@ -31,12 +34,6 @@ public class SetGroupIconAgentTool implements ToolProvider {
               description = "Prompt to generate the icon image.",
               requiredMode = Schema.RequiredMode.REQUIRED)
           String prompt) {}
-
-  public SetGroupIconAgentTool(
-      BBHttpClientWrapper bbHttpClientWrapper, Supplier<OpenAIClient> openAiSupplier) {
-    this.bbHttpClientWrapper = bbHttpClientWrapper;
-    this.openAiSupplier = openAiSupplier;
-  }
 
   public AgentTool getTool() {
     return new AgentTool(
@@ -56,37 +53,25 @@ public class SetGroupIconAgentTool implements ToolProvider {
           SetGroupIconRequest request =
               context.getMapper().convertValue(args, SetGroupIconRequest.class);
           String prompt = request.prompt();
-          if (prompt == null || prompt.isBlank()) {
+          if (StringUtils.isBlank(prompt)) {
             return "missing prompt";
           }
           Optional<byte[]> imageBytes = generateImageBytes(prompt);
           if (imageBytes.isEmpty()) {
             return "no image";
           }
-          Path tempPath = null;
-          try {
-            tempPath = Files.createTempFile("bb-group-icon-", ".png");
-            Files.write(tempPath, imageBytes.get());
-            boolean success = bbHttpClientWrapper.setConversationIcon(chatGuid, tempPath);
-            return success ? "updated" : "failed";
+          try (var icon = TemporaryAttachment.create("bb-group-icon-", ".png")) {
+            Files.write(icon.path(), imageBytes.get());
+            return bbHttpClientWrapper.setConversationIcon(chatGuid, icon.path())
+                ? "updated"
+                : "failed";
           } catch (Exception e) {
             return "failed";
-          } finally {
-            if (tempPath != null) {
-              try {
-                Files.deleteIfExists(tempPath);
-              } catch (Exception ignored) {
-                // best effort cleanup
-              }
-            }
           }
         });
   }
 
   private Optional<byte[]> generateImageBytes(String prompt) {
-    if (prompt == null || prompt.isBlank()) {
-      return Optional.empty();
-    }
     try {
       ImageGenerateParams params =
           ImageGenerateParams.builder()
@@ -97,39 +82,19 @@ public class SetGroupIconAgentTool implements ToolProvider {
               .build();
       ImagesResponse response = openAiSupplier.get().images().generate(params);
       List<Image> images = response.data().orElse(List.of());
-      if (images.isEmpty()) {
-        return Optional.empty();
-      }
+      if (images.isEmpty()) return Optional.empty();
       Image image = images.getFirst();
-      Optional<byte[]> bytes = resolveImageBytes(image);
-      if (bytes.isPresent()) {
-        return bytes;
-      }
-    } catch (Exception ignored) {
-      // ignore and fall through
-    }
-    return Optional.empty();
-  }
-
-  private Optional<byte[]> resolveImageBytes(Image image) {
-    if (image == null) {
+      return image
+          .b64Json()
+          .map(Base64.getDecoder()::decode)
+          .or(() -> image.url().flatMap(this::downloadImage));
+    } catch (RuntimeException ignored) {
       return Optional.empty();
     }
-    if (image.b64Json().isPresent()) {
-      try {
-        return Optional.of(Base64.getDecoder().decode(image.b64Json().get()));
-      } catch (IllegalArgumentException ignored) {
-        return Optional.empty();
-      }
-    }
-    if (image.url().isPresent()) {
-      return downloadImage(image.url().get());
-    }
-    return Optional.empty();
   }
 
   private Optional<byte[]> downloadImage(String url) {
-    if (url == null || url.isBlank()) {
+    if (url.isBlank()) {
       return Optional.empty();
     }
     try (InputStream input = URI.create(url).toURL().openStream()) {

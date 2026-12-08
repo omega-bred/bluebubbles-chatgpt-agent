@@ -10,7 +10,9 @@ import com.openai.models.responses.ResponseFunctionToolCall;
 import io.breland.bbagent.generated.bluebubblesclient.model.Chat;
 import io.breland.bbagent.generated.bluebubblesclient.model.Message;
 import io.breland.bbagent.server.agent.AgentToolActivityRunner;
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.IncomingMessage;
+import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
 import io.breland.bbagent.server.agent.tools.*;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import io.breland.bbagent.server.metrics.AgentMetricsService;
@@ -134,6 +136,37 @@ class LoadConversationImagesAgentToolTest {
                 mapper.readTree("{\"limit\":20,\"offset\":0}"));
     assertThat(result).contains("photo", "JD.png", "image/png").doesNotContain("private-bytes");
     verify(bb).searchConversationHistory(incoming.chatGuid(), null, 20, 0);
+  }
+
+  @Test
+  void oversizedLaterPhotoCleansBothDownloadsAndPublishesNoPartialBatch() throws Exception {
+    var message =
+        incoming.withAttachments(
+            List.of(
+                new IncomingAttachment("first", "image/png", null, null, null, null),
+                new IncomingAttachment("second", "image/png", null, null, null, null)));
+    var context = ToolContextFixture.with(message).build();
+    Path first = directory.resolve("first");
+    ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", first.toFile());
+    Path second = directory.resolve("second");
+    try (var file = new java.io.RandomAccessFile(second.toFile(), "rw")) {
+      file.setLength(ChatImage.MAX_BYTES + 1);
+    }
+    when(bb.getAttachment("first")).thenReturn(first);
+    when(bb.getAttachment("second")).thenReturn(second);
+    var request =
+        mapper.readTree(
+            """
+        {"images":[{"messageGuid":"current"},{"messageGuid":"current","index":2}]}
+        """);
+
+    String result =
+        new LoadConversationImagesAgentTool(bb).getTool().handler().apply(context, request);
+
+    assertThat(result).contains("at most 10 MiB");
+    assertThat(context.modelContent()).isEmpty();
+    assertThat(first).doesNotExist();
+    assertThat(second).doesNotExist();
   }
 
   @Test

@@ -5,6 +5,7 @@ import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.jsonSche
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.breland.bbagent.server.agent.tools.AgentTool;
+import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.agent.transport.OutgoingTextMessage;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -89,7 +90,7 @@ public class SendTextAgentTool implements ToolProvider {
             return "missing message";
           }
           if (!context.canSendResponses()) {
-            return "skipped: outdated workflow";
+            return ToolContext.OUTDATED_WORKFLOW;
           }
           String effectId = effectId(toolRequest.effect());
           boolean sent =

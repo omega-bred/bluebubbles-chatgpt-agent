@@ -5,6 +5,7 @@ import static io.breland.bbagent.server.TimeSupport.offset;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -13,12 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Local authorization and durable document outbox. No provider fact ID grants access. */
 @Repository
+@RequiredArgsConstructor
 public class HindsightMemoryStore {
   private final JdbcTemplate jdbc;
-
-  public HindsightMemoryStore(JdbcTemplate jdbc) {
-    this.jdbc = jdbc;
-  }
 
   public record Bank(String bankId, String accountId, String conversationId) {
     public boolean group() {

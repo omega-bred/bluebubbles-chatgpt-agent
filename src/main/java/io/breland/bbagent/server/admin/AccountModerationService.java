@@ -12,6 +12,7 @@ import io.breland.bbagent.server.agent.account.AgentAccountResolver;
 import io.breland.bbagent.server.agent.persistence.account.AgentAccountEntity;
 import io.breland.bbagent.server.agent.persistence.account.AgentAccountRepository;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -21,15 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@RequiredArgsConstructor
 public class AccountModerationService {
   private final AgentAccountRepository accountRepository;
   private final AgentAccountResolver accountResolver;
-
-  public AccountModerationService(
-      AgentAccountRepository accountRepository, AgentAccountResolver accountResolver) {
-    this.accountRepository = accountRepository;
-    this.accountResolver = accountResolver;
-  }
 
   @Transactional(readOnly = true)
   public AdminAccountBlockListResponse listBlocked(Integer limit) {

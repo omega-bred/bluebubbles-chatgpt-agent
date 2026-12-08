@@ -13,14 +13,12 @@ import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 public class ConfigureGroupCatchupAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "configure_group_catchup";
   private final MemoryScopeResolver scopeResolver;
-
-  public ConfigureGroupCatchupAgentTool(MemoryScopeResolver scopeResolver) {
-    this.scopeResolver = scopeResolver;
-  }
 
   @Schema(description = "Configure proactive personal catch-ups for an authorized group.")
   public record ConfigureGroupCatchupRequest(

@@ -103,7 +103,7 @@ public class CadenceMessageWorkflowImpl implements CadenceMessageWorkflow {
       int toolLoops = 0;
       int blockedLoops = 0;
       int emptyResponseRetries = 0;
-      AgentToolLoopGuard toolLoopGuard = AgentToolLoopGuard.standard();
+      AgentToolLoopGuard toolLoopGuard = new AgentToolLoopGuard();
       GeneratedImageResponses imageResponses = new GeneratedImageResponses();
       while (true) {
         while (toolLoops < MAX_TOOL_LOOPS) {

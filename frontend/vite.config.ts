@@ -1,20 +1,19 @@
 import react from "@vitejs/plugin-react";
-import {defineConfig} from "vite";
+import { defineConfig } from "vite";
 
-import vitePluginInjectDataLocator from "./plugins/vite-plugin-inject-data-locator";
+import vitePluginInjectDataLocator from "./plugins/vite-plugin-inject-data-locator.ts";
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), vitePluginInjectDataLocator()],
   server: {
     // this makes Vite respect the incoming Host/Origin
-    origin: 'http://localhost:8080',
+    origin: "http://localhost:8080",
     hmr: {
-      protocol: 'ws',
-      host: 'localhost',
+      protocol: "ws",
+      host: "localhost",
       port: 5174, // match your proxy
     },
-    cors: true, // just in case
+    cors: true,
     proxy: {
       "/api": "http://localhost:8080",
     },
@@ -22,8 +21,4 @@ export default defineConfig({
       allow: [".."],
     },
   },
-  // server: {
-  //   allowedHosts: true,
-  // },
-
 });

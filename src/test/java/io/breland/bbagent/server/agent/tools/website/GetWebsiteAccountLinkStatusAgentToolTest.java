@@ -19,7 +19,7 @@ class GetWebsiteAccountLinkStatusAgentToolTest {
   @Test
   void checksCurrentSenderLinkStatus() {
     WebsiteAccountService service = Mockito.mock(WebsiteAccountService.class);
-    IncomingMessage message = message();
+    IncomingMessage message = ToolContextFixture.message("iMessage;+;chat-1", "am I linked?");
     when(service.getLinkStatus(message)).thenReturn(status("account-1"));
     GetWebsiteAccountLinkStatusAgentTool tool = new GetWebsiteAccountLinkStatusAgentTool(service);
     ToolContext context = ToolContextFixture.with(message).build();
@@ -64,21 +64,6 @@ class GetWebsiteAccountLinkStatusAgentToolTest {
 
     assertTrue(output.contains("\"account_id\":\"account-lxmf-ccdd\""));
     Mockito.verify(service).getLinkStatus("lxmf", "ccdd", "lxmf:aabb");
-  }
-
-  private IncomingMessage message() {
-    return new IncomingMessage(
-        "iMessage;+;chat-1",
-        "msg-1",
-        null,
-        "am I linked?",
-        false,
-        "iMessage",
-        "Alice",
-        false,
-        Instant.now(),
-        List.of(),
-        false);
   }
 
   private IncomingMessage lxmfMessage() {

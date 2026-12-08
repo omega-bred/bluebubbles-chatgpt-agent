@@ -1,11 +1,12 @@
 import { login, register } from "../auth/keycloak";
+import { signedOut } from "../auth/useKeycloak";
 import { trackEvent } from "../services/analytics";
 import { SiteNav } from "./SiteNav";
 
 export function AuthGate({ title }: { title: string }) {
   return (
     <div className="account-shell">
-      <SiteNav auth={{ ready: true, authenticated: false }} />
+      <SiteNav auth={signedOut} />
       <main className="account-main narrow">
         <section className="account-heading">
           <p className="eyebrow">Your BlueChat account</p>

@@ -10,7 +10,7 @@ class AgentToolLoopGuardTest {
 
   @Test
   void blocksToolSpecificLimits() {
-    AgentToolLoopGuard guard = AgentToolLoopGuard.standard();
+    AgentToolLoopGuard guard = new AgentToolLoopGuard();
 
     assertFalse(guard.shouldBlock(SendTextAgentTool.TOOL_NAME, "{\"text\":\"one\"}"));
     assertFalse(guard.shouldBlock(SendTextAgentTool.TOOL_NAME, "{\"text\":\"two\"}"));
@@ -19,9 +19,9 @@ class AgentToolLoopGuardTest {
 
   @Test
   void blocksRepeatedIdenticalToolSignatures() {
-    AgentToolLoopGuard guard = AgentToolLoopGuard.standard();
+    AgentToolLoopGuard guard = new AgentToolLoopGuard();
 
-    assertFalse(guard.shouldBlock("some_tool", "{\"same\":true}"));
+    assertFalse(guard.shouldBlock("some_tool", "  {\"same\":true}  "));
     assertFalse(guard.shouldBlock("some_tool", "{\"same\":true}"));
     assertTrue(guard.shouldBlock("some_tool", "{\"same\":true}"));
   }

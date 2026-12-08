@@ -23,7 +23,7 @@ public class MemoryProjectionWorker {
       HindsightMemoryStore store,
       HindsightClient client,
       @Nullable OperationalMetricsService metrics,
-      @Value("${bbagent.memory.group.enabled:false}") boolean groupsEnabled) {
+      @Value(ConversationMemorySettingsService.GROUP_MEMORY_ENABLED) boolean groupsEnabled) {
     this.store = store;
     this.client = client;
     this.metrics = metrics;

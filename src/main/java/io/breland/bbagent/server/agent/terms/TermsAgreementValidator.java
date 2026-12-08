@@ -114,7 +114,7 @@ public final class TermsAgreementValidator {
     }
   }
 
-  private String normalizeAgreement(String text) {
+  static String normalizeAgreement(String text) {
     return text.trim().toLowerCase(Locale.ROOT).replaceAll("[\\p{Punct}\\s]+", " ").trim();
   }
 

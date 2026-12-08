@@ -1,8 +1,10 @@
 package io.breland.bbagent.server.agent.memory;
 
 import io.breland.bbagent.server.agent.IncomingMessage;
+import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.AuthorizedMemory;
 import io.breland.bbagent.server.agent.tools.ToolContext;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,7 +25,7 @@ public class MemoryScopeResolver {
       ConversationMemoryStore store,
       HindsightMemoryStore memories,
       ConversationMembershipService memberships,
-      @Value("${bbagent.memory.group.enabled:false}") boolean groupsEnabled,
+      @Value(ConversationMemorySettingsService.GROUP_MEMORY_ENABLED) boolean groupsEnabled,
       AuthorizedMemoryRetrievalService retrieval,
       @Nullable ConversationDigestService digests,
       @Nullable ProactiveCatchupService catchup) {
@@ -37,10 +39,10 @@ public class MemoryScopeResolver {
   }
 
   public Optional<String> primaryScope(ToolContext context) {
-    if (context == null || context.message() == null || context.canonicalAccountId().isEmpty())
-      return Optional.empty();
+    if (context == null || context.message() == null) return Optional.empty();
     IncomingMessage message = context.message();
-    String account = context.canonicalAccountId().orElseThrow();
+    String account = context.canonicalAccountId().orElse(null);
+    if (account == null) return Optional.empty();
     if (!message.isGroup()) return Optional.of(memories.personalBank(account));
     if (!groupsEnabled || IncomingMessage.chatGuidOrNull(message) == null) return Optional.empty();
     var conversation =
@@ -65,7 +67,7 @@ public class MemoryScopeResolver {
     return memories.owns(bank, id);
   }
 
-  public boolean isReadOnlyMemory(String bank, String id) {
+  public boolean isReadOnlyMemory(String id) {
     return memories.document(id).filter(d -> d.artifactId() != null).isPresent();
   }
 
@@ -77,8 +79,8 @@ public class MemoryScopeResolver {
     return memories.delete(bank, id);
   }
 
-  public Optional<AuthorizedMemoryRetrievalService> authorizedRetrievalService() {
-    return Optional.of(retrieval);
+  public List<AuthorizedMemory> search(ToolContext context, String query) {
+    return retrieval.search(context, query);
   }
 
   public Optional<ConversationDigestService> conversationDigestService() {

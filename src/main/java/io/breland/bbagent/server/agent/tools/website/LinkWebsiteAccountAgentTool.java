@@ -10,7 +10,9 @@ import io.breland.bbagent.server.agent.tools.ToolJson;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.website.WebsiteAccountService;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 public class LinkWebsiteAccountAgentTool implements ToolProvider {
   public static final String TOOL_NAME = "link_website_account";
 
@@ -21,10 +23,6 @@ public class LinkWebsiteAccountAgentTool implements ToolProvider {
       @Schema(description = "Short reason the user wants the account link.")
           @JsonProperty("purpose")
           String purpose) {}
-
-  public LinkWebsiteAccountAgentTool(WebsiteAccountService accountService) {
-    this.accountService = accountService;
-  }
 
   @Override
   public AgentTool getTool() {

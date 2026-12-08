@@ -6,6 +6,7 @@ import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.objectSc
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
 import io.breland.bbagent.server.agent.tools.AgentTool;
@@ -13,11 +14,9 @@ import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.agent.tools.gayodex.GayodexClient.Failure;
 import io.breland.bbagent.server.agent.tools.gayodex.GayodexClient.Operation;
-import io.breland.bbagent.server.agent.tools.wallart.WallartImageInputs;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
-import java.nio.file.Files;
+import io.breland.bbagent.server.agent.transport.bb.TemporaryAttachment;
 import java.nio.file.Path;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -274,32 +273,22 @@ public class GayodexAgentTools implements ToolProvider {
         throw new PhotoSelectionRequired(IncomingAttachment.imageChoices(message.attachments()));
       attachment = images.getFirst();
     }
-    Path path = null;
-    try {
-      path = blueBubbles.getImageAttachment(attachment.guid());
-      if (path == null) invalid("The current attachment could not be downloaded.");
-      if (Files.size(path) > MAX_PHOTO_BYTES) invalid("Photos must be at most 6 MiB.");
-      byte[] bytes;
-      try (var input = Files.newInputStream(path)) {
-        bytes = input.readNBytes(MAX_PHOTO_BYTES + 1);
-      }
-      if (bytes.length == 0 || bytes.length > MAX_PHOTO_BYTES)
-        invalid("Photos must contain data and be at most 6 MiB.");
+    Path path = blueBubbles.getImageAttachment(attachment.guid());
+    if (path == null) invalid("The current attachment could not be downloaded.");
+    try (var download = new TemporaryAttachment(path)) {
+      byte[] bytes =
+          download
+              .readWithinLimit(MAX_PHOTO_BYTES)
+              .orElseThrow(() -> new Failure("invalid_request", "Photos must be at most 6 MiB."));
+      if (bytes.length == 0) invalid("Photos must contain data and be at most 6 MiB.");
       // Existing decoder checks image dimensions before allocating a raster; no remote URL fetch.
-      var image = WallartImageInputs.normalizePhoto(bytes);
+      var image = ChatImage.normalizePhoto(bytes);
       if (image.bytes().length > MAX_PHOTO_BYTES) invalid("The normalized photo exceeds 6 MiB.");
-      return Base64.getEncoder().encodeToString(image.bytes());
+      return image.base64();
     } catch (IllegalArgumentException ignored) {
       throw new Failure(
           "invalid_attachment",
           "The downloaded photo could not be decoded within 20 million pixels and 6 MiB. BlueBubbles normally converts iPhone HEIC photos; if conversion failed, attach a JPEG or PNG. No photo save was attempted.");
-    } finally {
-      if (path != null)
-        try {
-          Files.deleteIfExists(path);
-        } catch (java.io.IOException ignored) {
-          /* best effort */
-        }
     }
   }
 

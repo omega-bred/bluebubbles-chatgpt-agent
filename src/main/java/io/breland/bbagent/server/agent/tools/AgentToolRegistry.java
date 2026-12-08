@@ -1,5 +1,7 @@
 package io.breland.bbagent.server.agent.tools;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openai.client.OpenAIClient;
 import com.openai.models.responses.ResponseInputItem;
@@ -47,15 +49,13 @@ import io.breland.bbagent.server.agent.tools.memory.ConfigureGroupCatchupAgentTo
 import io.breland.bbagent.server.agent.tools.memory.ConfigureGroupMemoryAgentTool;
 import io.breland.bbagent.server.agent.tools.memory.GetGroupCatchupAgentTool;
 import io.breland.bbagent.server.agent.tools.memory.HindsightClient;
-import io.breland.bbagent.server.agent.tools.memory.MemoryDeleteAgentTool;
-import io.breland.bbagent.server.agent.tools.memory.MemoryGetAgentTool;
-import io.breland.bbagent.server.agent.tools.memory.MemorySaveAgentTool;
-import io.breland.bbagent.server.agent.tools.memory.MemoryUpdateAgentTool;
+import io.breland.bbagent.server.agent.tools.memory.MemoryAgentTools;
 import io.breland.bbagent.server.agent.tools.model.SetPreferredModelAgentTool;
 import io.breland.bbagent.server.agent.tools.scheduled.ScheduledEventDeleteTool;
 import io.breland.bbagent.server.agent.tools.scheduled.ScheduledEventListTool;
 import io.breland.bbagent.server.agent.tools.scheduled.ScheduledEventTool;
 import io.breland.bbagent.server.agent.tools.search.ToolSearchAgentTool;
+import io.breland.bbagent.server.agent.tools.wallart.WallartContactPhotos;
 import io.breland.bbagent.server.agent.tools.wallart.WallartMcpAgentTool;
 import io.breland.bbagent.server.agent.tools.website.GetWebsiteAccountLinkStatusAgentTool;
 import io.breland.bbagent.server.agent.tools.website.LinkConversationSettingsAgentTool;
@@ -68,14 +68,11 @@ import io.breland.bbagent.server.metrics.OperationalMetricsService;
 import io.breland.bbagent.server.ratelimit.MessageResponseRateLimitService;
 import io.breland.bbagent.server.website.WebsiteAccountService;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.lang.Nullable;
@@ -83,6 +80,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 public final class AgentToolRegistry {
+  private static final List<String> TOOL_REFERENCE_FIELDS =
+      List.of(
+          "toolName", "tool_name", "toolNames", "tool_names", "toolReferences", "tool_references");
   private static final Set<String> GROUP_ONLY_TOOLS =
       Set.of(
           RenameConversationAgentTool.TOOL_NAME,
@@ -136,13 +136,12 @@ public final class AgentToolRegistry {
           ScheduledEventDeleteTool.TOOL_NAME);
   private static final Set<String> KUBERNETES_TOOL_NAMES =
       Set.of(KubernetesReadOnlyAgentTool.TOOL_NAME, KubernetesPodLogsAgentTool.TOOL_NAME);
-  private static final Set<String> WALLART_TOOL_NAMES = WallartMcpAgentTool.TOOL_NAMES;
   private static final String KUBERNETES_TOOL_ALLOWED_ACCOUNT_ID =
       "9f80c2a0-de6f-4c56-8027-29b1673bb0d5";
 
   private final Map<String, AgentTool> tools = new ConcurrentHashMap<>();
   private final MessageTransportRegistry transportRegistry;
-  private final Function<IncomingMessage, Optional<String>> accountIdResolver;
+  private final AgentProfileService profileService;
   private final ObjectMapper objectMapper;
   private final @Nullable WallartMcpAgentTool wallartMcpAgentTool;
   private final @Nullable GayodexAgentTools gayodexAgentTools;
@@ -167,31 +166,76 @@ public final class AgentToolRegistry {
       @Nullable WallartMcpAgentTool wallartMcpAgentTool,
       @Nullable GayodexAgentTools gayodexAgentTools) {
     this.transportRegistry = transportRegistry;
-    this.accountIdResolver = profileService::resolveOrCreateAccountId;
+    this.profileService = profileService;
     this.objectMapper = objectMapper;
     this.wallartMcpAgentTool = wallartMcpAgentTool;
     this.gayodexAgentTools = gayodexAgentTools;
-    registerBuiltInTools(
-        bbHttpClientWrapper,
-        hindsightClient,
-        gcalClient,
-        websiteAccountService,
-        giphyClient,
-        objectMapper,
-        openAiSupplier,
-        feedbackService,
-        messageResponseRateLimitService,
-        cadenceWorkflowLauncher,
-        operationalMetricsService,
-        modelAccessService,
-        conversationMemorySettingsService,
-        memoryScopeResolver,
-        wallartMcpAgentTool);
-    if (gayodexAgentTools != null) gayodexAgentTools.getTools().forEach(this::registerTool);
-  }
 
-  public List<AgentTool> availableTools(IncomingMessage message) {
-    return availableActionTools(message);
+    registerTool(new SendTextAgentTool());
+    registerTool(new SendReactionAgentTool());
+    registerTool(new SendPollAgentTool(bbHttpClientWrapper));
+    registerTool(new ReadPollAgentTool(bbHttpClientWrapper));
+    registerTool(new SearchConvoHistoryAgentTool(bbHttpClientWrapper));
+    registerTool(new LoadConversationImagesAgentTool(bbHttpClientWrapper));
+    registerTool(new CurrentConversationInfoAgentTool(bbHttpClientWrapper));
+    registerTool(new RenameConversationAgentTool(bbHttpClientWrapper));
+    registerTool(new SetGroupIconAgentTool(bbHttpClientWrapper, openAiSupplier));
+    registerTool(new GetGroupIconAgentTool(bbHttpClientWrapper));
+    registerTool(
+        new GetContactPhotoAgentTool(
+            bbHttpClientWrapper, new WallartContactPhotos(bbHttpClientWrapper)));
+    registerTool(
+        new SendGiphyAgentTool(
+            bbHttpClientWrapper, giphyClient, openAiSupplier, operationalMetricsService));
+    registerTool(new AssistantResponsivenessAgentTool());
+    registerTool(new AssistantNameAgentTool());
+    if (modelAccessService != null) {
+      registerTool(new SetPreferredModelAgentTool(modelAccessService));
+    }
+    if (hindsightClient.isConfigured()) {
+      new MemoryAgentTools(memoryScopeResolver).getTools().forEach(this::registerTool);
+    }
+    if (memoryScopeResolver != null) {
+      registerTool(new GetGroupCatchupAgentTool(memoryScopeResolver));
+      registerTool(new ConfigureGroupCatchupAgentTool(memoryScopeResolver));
+    }
+    if (conversationMemorySettingsService != null) {
+      registerTool(new ConfigureGroupMemoryAgentTool(conversationMemorySettingsService));
+    }
+    if (feedbackService != null) {
+      registerTool(new FeedbackAgentTool(feedbackService));
+    }
+    registerTool(new ListCalendarsAgentTool(gcalClient));
+    registerTool(new ListEventsAgentTool(gcalClient));
+    registerTool(new SearchEventsAgentTool(gcalClient));
+    registerTool(new GetEventAgentTool(gcalClient));
+    registerTool(new CreateEventAgentTool(gcalClient));
+    registerTool(new UpdateEventAgentTool(gcalClient));
+    registerTool(new DeleteEventAgentTool(gcalClient));
+    registerTool(new RespondToEventAgentTool(gcalClient));
+    registerTool(new GetFreebusyAgentTool(gcalClient));
+    registerTool(new ManageAccountsAgentTool(gcalClient));
+    registerTool(new ListColorsAgentTool(gcalClient));
+    registerTool(new GetCurrentTimeAgentTool(gcalClient));
+    if (websiteAccountService != null) {
+      registerTool(new LinkWebsiteAccountAgentTool(websiteAccountService));
+      registerTool(new LinkConversationSettingsAgentTool(websiteAccountService));
+      registerTool(new GetWebsiteAccountLinkStatusAgentTool(websiteAccountService));
+    }
+    if (messageResponseRateLimitService != null) {
+      registerTool(new GetUsageLimitsAgentTool(messageResponseRateLimitService));
+    }
+    registerTool(new KubernetesReadOnlyAgentTool(objectMapper));
+    registerTool(new KubernetesPodLogsAgentTool(objectMapper));
+    registerTool(new GetThreadContextAgentTool(bbHttpClientWrapper));
+    registerTool(new ScheduledEventTool(cadenceWorkflowLauncher));
+    registerTool(new ScheduledEventListTool(cadenceWorkflowLauncher));
+    registerTool(new ScheduledEventDeleteTool(cadenceWorkflowLauncher));
+    if (wallartMcpAgentTool != null) {
+      wallartMcpAgentTool.getTools().forEach(this::registerTool);
+    }
+    registerTool(new ToolSearchAgentTool(objectMapper, this::toolIndexEntries));
+    if (gayodexAgentTools != null) gayodexAgentTools.getTools().forEach(this::registerTool);
   }
 
   public List<AgentTool> toolsForModel(
@@ -201,38 +245,44 @@ public final class AgentToolRegistry {
 
   public List<AgentTool> toolsForModel(
       IncomingMessage message, List<ResponseInputItem> inputItems, List<String> preloadedNames) {
-    Map<String, AgentTool> selectedTools = new LinkedHashMap<>();
-    AgentTool toolSearchTool = tools.get(ToolSearchAgentTool.TOOL_NAME);
-    if (toolSearchTool != null) {
-      selectedTools.put(toolSearchTool.name(), toolSearchTool);
-    }
-    for (String toolName : preloadedNames) {
-      AgentTool tool = resolveTool(toolName, message);
-      if (tool != null) selectedTools.put(tool.name(), tool);
-    }
-    for (String toolName : toolSearchReferences(inputItems)) {
-      AgentTool tool = resolveTool(toolName, message);
-      if (tool != null && !ToolSearchAgentTool.TOOL_NAME.equals(tool.name())) {
-        selectedTools.put(tool.name(), tool);
+    Set<String> requested = new LinkedHashSet<>(preloadedNames);
+    appendToolSearchReferences(requested, inputItems);
+    requested.remove(ToolSearchAgentTool.TOOL_NAME);
+
+    List<AgentTool> selected = new ArrayList<>();
+    selected.add(tools.get(ToolSearchAgentTool.TOOL_NAME));
+    requested.retainAll(tools.keySet());
+    if (!requested.isEmpty()) {
+      ToolAccess access = accessFor(message);
+      for (String name : requested) {
+        AgentTool tool = tools.get(name);
+        if (shouldIncludeTool(tool, access)) selected.add(tool);
       }
     }
-    return new ArrayList<>(selectedTools.values());
+    return selected;
   }
 
-  private List<AgentTool> availableActionTools(IncomingMessage message) {
-    String accountId = resolveAccountId(message);
+  public List<AgentTool> availableTools(IncomingMessage message) {
+    ToolAccess access = accessFor(message);
     return tools.values().stream()
         .filter(tool -> !ToolSearchAgentTool.TOOL_NAME.equals(tool.name()))
-        .filter(tool -> shouldIncludeTool(tool, message, accountId))
+        .filter(tool -> shouldIncludeTool(tool, access))
         .toList();
   }
 
   public @Nullable AgentTool resolveTool(String toolName, IncomingMessage message) {
     AgentTool tool = tools.get(toolName);
-    if (tool != null && shouldIncludeTool(tool, message, resolveAccountId(message))) {
-      return tool;
-    }
-    return null;
+    return tool != null && shouldIncludeTool(tool, accessFor(message)) ? tool : null;
+  }
+
+  private record ToolAccess(
+      IncomingMessage message, MessageTransport transport, @Nullable String accountId) {}
+
+  private ToolAccess accessFor(IncomingMessage message) {
+    return new ToolAccess(
+        message,
+        transportRegistry.resolve(message),
+        profileService.resolveOrCreateAccountId(message).orElse(null));
   }
 
   public String toolCategory(String toolName) {
@@ -262,14 +312,11 @@ public final class AgentToolRegistry {
     if (KUBERNETES_TOOL_NAMES.contains(toolName)) {
       return "kubernetes";
     }
-    if (WALLART_TOOL_NAMES.contains(toolName)) {
+    if (WallartMcpAgentTool.TOOL_NAMES.contains(toolName)) {
       return "wallart";
     }
     if (GayodexAgentTools.TOOL_NAMES.contains(toolName)) return "gayodex";
-    if (toolName.startsWith("memory_")) {
-      return "memory";
-    }
-    if (ConfigureGroupMemoryAgentTool.TOOL_NAME.equals(toolName)
+    if (toolName.startsWith("memory_")
         || GetGroupCatchupAgentTool.TOOL_NAME.equals(toolName)
         || ConfigureGroupCatchupAgentTool.TOOL_NAME.equals(toolName)) {
       return "memory";
@@ -283,11 +330,11 @@ public final class AgentToolRegistry {
     return "other";
   }
 
-  private boolean shouldIncludeTool(
-      AgentTool tool, IncomingMessage message, @Nullable String accountId) {
+  private boolean shouldIncludeTool(AgentTool tool, ToolAccess access) {
+    IncomingMessage message = access.message();
+    MessageTransport transport = access.transport();
     if (GayodexAgentTools.TOOL_NAMES.contains(tool.name()))
       return gayodexAgentTools != null && gayodexAgentTools.isAllowed(message);
-    MessageTransport transport = transportRegistry.resolve(message);
     if (SendReactionAgentTool.TOOL_NAME.equals(tool.name())) {
       return transport.supportsReactions();
     }
@@ -302,29 +349,20 @@ public final class AgentToolRegistry {
       return message != null && !message.isGroup();
     }
     if (KUBERNETES_TOOL_NAMES.contains(tool.name())) {
-      return isKubernetesToolAllowed(message, accountId);
+      return message != null
+          && !message.isGroup()
+          && KUBERNETES_TOOL_ALLOWED_ACCOUNT_ID.equals(access.accountId());
     }
-    if (WALLART_TOOL_NAMES.contains(tool.name())) {
+    if (WallartMcpAgentTool.TOOL_NAMES.contains(tool.name())) {
       return wallartMcpAgentTool != null && wallartMcpAgentTool.isAllowed(message);
     }
     return true;
   }
 
-  private boolean isKubernetesToolAllowed(IncomingMessage message, @Nullable String accountId) {
-    return message != null
-        && !message.isGroup()
-        && KUBERNETES_TOOL_ALLOWED_ACCOUNT_ID.equals(accountId);
-  }
-
-  private String resolveAccountId(IncomingMessage message) {
-    Optional<String> accountId = accountIdResolver.apply(message);
-    return accountId == null ? null : accountId.orElse(null);
-  }
-
   private List<ToolSearchAgentTool.ToolIndexEntry> toolIndexEntries(
       IncomingMessage message, @Nullable String categoryFilter) {
     String normalizedCategoryFilter = StringUtils.trimToNull(categoryFilter);
-    return availableActionTools(message).stream()
+    return availableTools(message).stream()
         .filter(
             tool ->
                 normalizedCategoryFilter == null
@@ -337,12 +375,9 @@ public final class AgentToolRegistry {
         .toList();
   }
 
-  private List<String> toolSearchReferences(List<ResponseInputItem> inputItems) {
-    if (inputItems == null || inputItems.isEmpty()) {
-      return List.of();
-    }
+  private void appendToolSearchReferences(Set<String> names, List<ResponseInputItem> inputItems) {
+    if (inputItems == null || inputItems.isEmpty()) return;
     Set<String> toolSearchCallIds = new LinkedHashSet<>();
-    List<String> references = new ArrayList<>();
     for (ResponseInputItem item : inputItems) {
       if (item != null
           && item.isFunctionCall()
@@ -350,9 +385,7 @@ public final class AgentToolRegistry {
         toolSearchCallIds.add(item.asFunctionCall().callId());
       }
     }
-    if (toolSearchCallIds.isEmpty()) {
-      return List.of();
-    }
+    if (toolSearchCallIds.isEmpty()) return;
     for (ResponseInputItem item : inputItems) {
       if (item == null || !item.isFunctionCallOutput()) {
         continue;
@@ -361,27 +394,15 @@ public final class AgentToolRegistry {
       if (!toolSearchCallIds.contains(output.callId()) || !output.output().isString()) {
         continue;
       }
-      references.addAll(parseToolSearchOutput(output.output().asString()));
-    }
-    return references;
-  }
-
-  private Set<String> parseToolSearchOutput(String output) {
-    if (StringUtils.isBlank(output)) {
-      return Set.of();
-    }
-    try {
-      com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(output);
-      Set<String> toolNames = new LinkedHashSet<>();
-      appendToolNames(toolNames, node);
-      return toolNames;
-    } catch (Exception ignored) {
-      return Set.of();
+      try {
+        appendToolNames(names, objectMapper.readTree(output.output().asString()));
+      } catch (JsonProcessingException ignored) {
+        // Ignore malformed search results without dropping earlier valid references.
+      }
     }
   }
 
-  private void appendToolNames(
-      Set<String> toolNames, com.fasterxml.jackson.databind.JsonNode node) {
+  private void appendToolNames(Set<String> toolNames, JsonNode node) {
     if (node == null || node.isNull()) {
       return;
     }
@@ -394,102 +415,14 @@ public final class AgentToolRegistry {
       return;
     }
     if (node.isObject()) {
-      appendToolNames(toolNames, node.get("toolName"));
-      appendToolNames(toolNames, node.get("tool_name"));
-      appendToolNames(toolNames, node.get("toolNames"));
-      appendToolNames(toolNames, node.get("tool_names"));
-      appendToolNames(toolNames, node.get("toolReferences"));
-      appendToolNames(toolNames, node.get("tool_references"));
+      for (String field : TOOL_REFERENCE_FIELDS) {
+        appendToolNames(toolNames, node.get(field));
+      }
     }
   }
 
-  private void registerBuiltInTools(
-      BBHttpClientWrapper bbHttpClientWrapper,
-      HindsightClient hindsightClient,
-      GcalClient gcalClient,
-      @Nullable WebsiteAccountService websiteAccountService,
-      GiphyClient giphyClient,
-      ObjectMapper objectMapper,
-      Supplier<OpenAIClient> openAiSupplier,
-      @Nullable FeedbackService feedbackService,
-      @Nullable MessageResponseRateLimitService messageResponseRateLimitService,
-      CadenceWorkflowLauncher cadenceWorkflowLauncher,
-      @Nullable OperationalMetricsService operationalMetricsService,
-      @Nullable ModelAccessService modelAccessService,
-      @Nullable ConversationMemorySettingsService conversationMemorySettingsService,
-      @Nullable MemoryScopeResolver memoryScopeResolver,
-      @Nullable WallartMcpAgentTool wallartMcpAgentTool) {
-    registerTool(new SendTextAgentTool().getTool());
-    registerTool(new SendReactionAgentTool().getTool());
-    registerTool(new SendPollAgentTool(bbHttpClientWrapper).getTool());
-    registerTool(new ReadPollAgentTool(bbHttpClientWrapper).getTool());
-    registerTool(new SearchConvoHistoryAgentTool(bbHttpClientWrapper).getTool());
-    registerTool(new LoadConversationImagesAgentTool(bbHttpClientWrapper).getTool());
-    registerTool(new CurrentConversationInfoAgentTool(bbHttpClientWrapper).getTool());
-    registerTool(new RenameConversationAgentTool(bbHttpClientWrapper).getTool());
-    registerTool(new SetGroupIconAgentTool(bbHttpClientWrapper, openAiSupplier).getTool());
-    registerTool(new GetGroupIconAgentTool(bbHttpClientWrapper).getTool());
-    registerTool(
-        new GetContactPhotoAgentTool(
-                bbHttpClientWrapper,
-                new io.breland.bbagent.server.agent.tools.wallart.WallartContactPhotos(
-                    bbHttpClientWrapper))
-            .getTool());
-    registerTool(
-        new SendGiphyAgentTool(
-                bbHttpClientWrapper, giphyClient, openAiSupplier, operationalMetricsService)
-            .getTool());
-    registerTool(new AssistantResponsivenessAgentTool().getTool());
-    registerTool(new AssistantNameAgentTool().getTool());
-    if (modelAccessService != null) {
-      registerTool(new SetPreferredModelAgentTool(modelAccessService).getTool());
-    }
-    if (hindsightClient.isConfigured()) {
-      registerTool(new MemorySaveAgentTool(hindsightClient, memoryScopeResolver).getTool());
-      registerTool(new MemoryGetAgentTool(hindsightClient, memoryScopeResolver).getTool());
-      registerTool(new MemoryUpdateAgentTool(hindsightClient, memoryScopeResolver).getTool());
-      registerTool(new MemoryDeleteAgentTool(hindsightClient, memoryScopeResolver).getTool());
-    }
-    if (memoryScopeResolver != null) {
-      registerTool(new GetGroupCatchupAgentTool(memoryScopeResolver).getTool());
-      registerTool(new ConfigureGroupCatchupAgentTool(memoryScopeResolver).getTool());
-    }
-    if (conversationMemorySettingsService != null) {
-      registerTool(new ConfigureGroupMemoryAgentTool(conversationMemorySettingsService).getTool());
-    }
-    if (feedbackService != null) {
-      registerTool(new FeedbackAgentTool(feedbackService).getTool());
-    }
-    registerTool(new ListCalendarsAgentTool(gcalClient).getTool());
-    registerTool(new ListEventsAgentTool(gcalClient).getTool());
-    registerTool(new SearchEventsAgentTool(gcalClient).getTool());
-    registerTool(new GetEventAgentTool(gcalClient).getTool());
-    registerTool(new CreateEventAgentTool(gcalClient).getTool());
-    registerTool(new UpdateEventAgentTool(gcalClient).getTool());
-    registerTool(new DeleteEventAgentTool(gcalClient).getTool());
-    registerTool(new RespondToEventAgentTool(gcalClient).getTool());
-    registerTool(new GetFreebusyAgentTool(gcalClient).getTool());
-    registerTool(new ManageAccountsAgentTool(gcalClient).getTool());
-    registerTool(new ListColorsAgentTool(gcalClient).getTool());
-    registerTool(new GetCurrentTimeAgentTool(gcalClient).getTool());
-    if (websiteAccountService != null) {
-      registerTool(new LinkWebsiteAccountAgentTool(websiteAccountService).getTool());
-      registerTool(new LinkConversationSettingsAgentTool(websiteAccountService).getTool());
-      registerTool(new GetWebsiteAccountLinkStatusAgentTool(websiteAccountService).getTool());
-    }
-    if (messageResponseRateLimitService != null) {
-      registerTool(new GetUsageLimitsAgentTool(messageResponseRateLimitService).getTool());
-    }
-    registerTool(new KubernetesReadOnlyAgentTool(objectMapper).getTool());
-    registerTool(new KubernetesPodLogsAgentTool(objectMapper).getTool());
-    registerTool(new GetThreadContextAgentTool(bbHttpClientWrapper).getTool());
-    registerTool(new ScheduledEventTool(cadenceWorkflowLauncher).getTool());
-    registerTool(new ScheduledEventListTool(cadenceWorkflowLauncher).getTool());
-    registerTool(new ScheduledEventDeleteTool(cadenceWorkflowLauncher).getTool());
-    if (wallartMcpAgentTool != null) {
-      wallartMcpAgentTool.getTools().forEach(this::registerTool);
-    }
-    registerTool(new ToolSearchAgentTool(objectMapper, this::toolIndexEntries).getTool());
+  private void registerTool(ToolProvider provider) {
+    registerTool(provider.getTool());
   }
 
   private void registerTool(AgentTool tool) {

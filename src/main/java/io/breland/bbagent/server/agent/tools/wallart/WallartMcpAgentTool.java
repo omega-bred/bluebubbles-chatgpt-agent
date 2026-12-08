@@ -4,8 +4,10 @@ import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.function
 import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.jsonSchema;
 import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.objectSchema;
 
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.tools.AgentTool;
+import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolHandler;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.agent.tools.wallart.WallartImageInputs.ImageReference;
@@ -89,7 +91,7 @@ public class WallartMcpAgentTool implements ToolProvider {
                         "participants",
                         imageInputs.contactPhotoSummaries(context.message()),
                         "max_images",
-                        16),
+                        WallartImageInputs.MAX_REFERENCES),
                     "failed: Unable to list contact photos")),
         guarded(
             GET_CURRENT_ART,
@@ -97,11 +99,10 @@ public class WallartMcpAgentTool implements ToolProvider {
             functionParameters(objectSchema(Map.of(), List.of())),
             (context, args) -> {
               var content = wallartMcpClient.getCurrentArt();
-              var image = WallartImageInputs.decode(content.data());
-              if (!context.canSendResponses()) return "skipped: outdated workflow";
+              var image = ChatImage.decodePngOrJpeg(content.data());
+              if (!context.canSendResponses()) return ToolContext.OUTDATED_WORKFLOW;
               if (!context.consumeMessageResponseQuota()) return "rate limited";
-              String filename =
-                  "current-wallart" + ("image/png".equals(image.mimeType()) ? ".png" : ".jpeg");
+              String filename = image.filename("current-wallart");
               boolean sent =
                   blueBubbles.sendMultipartMessage(
                       context.message().chatGuid(),
@@ -127,7 +128,7 @@ public class WallartMcpAgentTool implements ToolProvider {
               if (images.size() != 1)
                 throw new IllegalArgumentException(
                     "showImage requires one photo; use composeArt to combine people.");
-              if (!context.canSendResponses()) return "skipped: outdated workflow";
+              if (!context.canSendResponses()) return ToolContext.OUTDATED_WORKFLOW;
               return wallartMcpClient.showImage(images.getFirst());
             }),
         guarded(
@@ -156,7 +157,7 @@ public class WallartMcpAgentTool implements ToolProvider {
               if (prompt == null || prompt.length() > 20000)
                 throw new IllegalArgumentException("prompt must contain 1 to 20000 characters.");
               var images = imageInputs.resolve(context.message(), request.images());
-              if (!context.canSendResponses()) return "skipped: outdated workflow";
+              if (!context.canSendResponses()) return ToolContext.OUTDATED_WORKFLOW;
               return wallartMcpClient.composeArt(prompt, images);
             }),
         guarded(
@@ -185,7 +186,7 @@ public class WallartMcpAgentTool implements ToolProvider {
         (context, args) -> {
           if (!isAllowed(context.message()))
             return "The wallart tool is not available in this conversation.";
-          if (!context.canSendResponses()) return "skipped: outdated workflow";
+          if (!context.canSendResponses()) return ToolContext.OUTDATED_WORKFLOW;
           try {
             return handler.apply(context, args);
           } catch (IllegalArgumentException e) {

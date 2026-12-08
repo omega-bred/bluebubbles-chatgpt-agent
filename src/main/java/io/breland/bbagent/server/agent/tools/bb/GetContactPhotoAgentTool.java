@@ -2,15 +2,13 @@ package io.breland.bbagent.server.agent.tools.bb;
 
 import static io.breland.bbagent.server.agent.tools.JsonSchemaUtilities.jsonSchema;
 
-import com.openai.models.responses.ResponseFunctionCallOutputItem;
-import com.openai.models.responses.ResponseInputImageContent;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.tools.AgentTool;
+import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolProvider;
 import io.breland.bbagent.server.agent.tools.wallart.WallartContactPhotos;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import io.swagger.v3.oas.annotations.media.Schema;
-import java.util.Base64;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -42,7 +40,7 @@ public class GetContactPhotoAgentTool implements ToolProvider {
               || StringUtils.isBlank(message.sender())) {
             return "unavailable: contact photos require a current BlueChat sender and conversation.";
           }
-          if (!context.canSendResponses()) return "skipped: outdated workflow";
+          if (!context.canSendResponses()) return ToolContext.OUTDATED_WORKFLOW;
           Request request = context.getMapper().convertValue(args, Request.class);
           WallartContactPhotos.Photo photo;
           try {
@@ -55,17 +53,9 @@ public class GetContactPhotoAgentTool implements ToolProvider {
                 + photo.status()
                 + ". Ask for a photo attachment if needed; no image was loaded or sent.";
           }
-          if (!context.canSendResponses()) return "skipped: outdated workflow";
+          if (!context.canSendResponses()) return ToolContext.OUTDATED_WORKFLOW;
           var image = photo.image();
-          context.addModelContent(
-              ResponseFunctionCallOutputItem.ofInputImage(
-                  ResponseInputImageContent.builder()
-                      .imageUrl(
-                          "data:"
-                              + image.mimeType()
-                              + ";base64,"
-                              + Base64.getEncoder().encodeToString(image.bytes()))
-                      .build()));
+          context.addModelImage(image);
           String loaded =
               "Loaded the current sender's photo as an image input (source="
                   + photo.source()
@@ -75,8 +65,7 @@ public class GetContactPhotoAgentTool implements ToolProvider {
           if (!context.consumeMessageResponseQuota())
             return loaded
                 + "Sending was rate limited or the workflow is outdated; no photo was sent.";
-          String filename =
-              "contact-photo" + ("image/png".equals(image.mimeType()) ? ".png" : ".jpeg");
+          String filename = image.filename("contact-photo");
           try {
             if (!blueBubbles.sendMultipartMessage(
                 message.chatGuid(),

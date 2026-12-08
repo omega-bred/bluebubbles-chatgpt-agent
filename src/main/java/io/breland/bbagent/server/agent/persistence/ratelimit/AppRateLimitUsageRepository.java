@@ -34,16 +34,23 @@ public interface AppRateLimitUsageRepository
 
   @Query(
       """
-      select usage
+      select usage as usage, coalesce(account.premium, false) as premium
       from AppRateLimitUsageEntity usage
+      left join AgentAccountEntity account on account.accountId = usage.scopeKey
       where usage.limitKey = :limitKey
         and usage.scopeType = :scopeType
         and usage.windowStart = :windowStart
       order by usage.amount desc, usage.scopeKey asc
       """)
-  List<AppRateLimitUsageEntity> findUsageForWindow(
+  List<AccountUsage> findAccountUsageForWindow(
       @Param("limitKey") String limitKey,
       @Param("scopeType") String scopeType,
       @Param("windowStart") Instant windowStart,
       Pageable pageable);
+
+  interface AccountUsage {
+    AppRateLimitUsageEntity getUsage();
+
+    boolean isPremium();
+  }
 }

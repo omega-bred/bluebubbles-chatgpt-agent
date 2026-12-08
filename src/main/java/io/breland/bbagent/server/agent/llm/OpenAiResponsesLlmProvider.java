@@ -5,18 +5,14 @@ import com.openai.models.responses.ResponseCreateParams;
 import com.openai.models.responses.Tool;
 import io.breland.bbagent.server.agent.model_picker.ModelPicker;
 import io.breland.bbagent.server.agent.tools.AgentTool;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public final class OpenAiResponsesLlmProvider implements LlmProvider {
   private final OpenAiClientProvider openAiClientProvider;
   private final ModelPicker modelPicker;
-
-  public OpenAiResponsesLlmProvider(
-      OpenAiClientProvider openAiClientProvider, ModelPicker modelPicker) {
-    this.openAiClientProvider = openAiClientProvider;
-    this.modelPicker = modelPicker;
-  }
 
   @Override
   public Response createResponse(LlmRequest request) {

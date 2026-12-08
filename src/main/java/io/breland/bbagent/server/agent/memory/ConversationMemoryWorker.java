@@ -46,7 +46,7 @@ public class ConversationMemoryWorker {
       ConversationMembershipService membershipService,
       ConversationMemoryModelClient modelClient,
       @Nullable OperationalMetricsService metrics,
-      @Value("${bbagent.memory.group.enabled:false}") boolean globallyEnabled) {
+      @Value(ConversationMemorySettingsService.GROUP_MEMORY_ENABLED) boolean globallyEnabled) {
     this(
         store,
         membershipService,
