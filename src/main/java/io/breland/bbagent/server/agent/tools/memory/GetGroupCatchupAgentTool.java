@@ -18,7 +18,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.apache.commons.lang3.StringUtils;
 
 public class GetGroupCatchupAgentTool implements ToolProvider {
@@ -153,69 +155,62 @@ public class GetGroupCatchupAgentTool implements ToolProvider {
   }
 
   private Map<String, Object> summaryResponse(CatchupResult result) {
-    Map<String, Object> response = new LinkedHashMap<>();
-    if (result.ambiguous()) {
-      response.put("disambiguation_required", true);
-      response.put("group_options", result.disambiguationOptions());
-      return response;
-    }
-    response.put("disambiguation_required", false);
-    response.put(
-        "groups",
-        result.groups().stream()
-            .map(
-                group -> {
-                  Map<String, Object> value = new LinkedHashMap<>();
-                  value.put("group", group.group());
-                  value.put("summary", group.summary());
-                  value.put("key_developments", group.keyDevelopments());
-                  value.put("decisions", group.decisions());
-                  value.put("open_questions", group.openQuestions());
-                  value.put("from", group.from().toString());
-                  value.put("to", group.to().toString());
-                  value.put("coverage_through", group.coverageThrough().toString());
-                  return value;
-                })
-            .toList());
-    return response;
+    return groupResponse(
+        result.ambiguous(),
+        result.disambiguationOptions(),
+        result.groups(),
+        group -> {
+          Map<String, Object> value = new LinkedHashMap<>();
+          value.put("group", group.group());
+          value.put("summary", group.summary());
+          value.put("key_developments", group.keyDevelopments());
+          value.put("decisions", group.decisions());
+          value.put("open_questions", group.openQuestions());
+          value.put("from", group.from().toString());
+          value.put("to", group.to().toString());
+          value.put("coverage_through", group.coverageThrough().toString());
+          return value;
+        });
   }
 
   private Map<String, Object> questionResponse(GroupQuestionResult result) {
+    return groupResponse(
+        result.ambiguous(),
+        result.disambiguationOptions(),
+        result.groups(),
+        group -> {
+          Map<String, Object> value = new LinkedHashMap<>();
+          value.put("group", group.group());
+          if (group.answer().status() == AnswerStatus.CLARIFICATION_REQUIRED) {
+            value.put("clarification_question", group.answer().clarificationQuestion());
+          } else {
+            value.put("answer", group.answer().answer());
+            if (group.answer().status() == AnswerStatus.ANSWERED) {
+              value.put(
+                  "unresolved_participants",
+                  group.answer().unresolvedParticipants().stream()
+                      .map(
+                          hint ->
+                              Map.of("label", hint.label(), "identity", hint.normalizedIdentity()))
+                      .toList());
+            }
+          }
+          return value;
+        });
+  }
+
+  private static <T> Map<String, Object> groupResponse(
+      boolean ambiguous,
+      List<String> options,
+      List<T> groups,
+      Function<T, Map<String, Object>> formatGroup) {
     Map<String, Object> response = new LinkedHashMap<>();
-    if (result.ambiguous()) {
-      response.put("disambiguation_required", true);
-      response.put("group_options", result.disambiguationOptions());
-      return response;
+    response.put("disambiguation_required", ambiguous);
+    if (ambiguous) {
+      response.put("group_options", options);
+    } else {
+      response.put("groups", groups.stream().map(formatGroup).toList());
     }
-    response.put("disambiguation_required", false);
-    response.put(
-        "groups",
-        result.groups().stream()
-            .map(
-                group -> {
-                  Map<String, Object> value = new LinkedHashMap<>();
-                  value.put("group", group.group());
-                  if (group.answer().status() == AnswerStatus.CLARIFICATION_REQUIRED) {
-                    value.put("clarification_question", group.answer().clarificationQuestion());
-                  } else {
-                    value.put("answer", group.answer().answer());
-                    if (group.answer().status() == AnswerStatus.ANSWERED) {
-                      value.put(
-                          "unresolved_participants",
-                          group.answer().unresolvedParticipants().stream()
-                              .map(
-                                  hint ->
-                                      Map.of(
-                                          "label",
-                                          hint.label(),
-                                          "identity",
-                                          hint.normalizedIdentity()))
-                              .toList());
-                    }
-                  }
-                  return value;
-                })
-            .toList());
     return response;
   }
 
