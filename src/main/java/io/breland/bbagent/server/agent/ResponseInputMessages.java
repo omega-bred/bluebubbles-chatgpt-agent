@@ -27,11 +27,12 @@ final class ResponseInputMessages {
     List<ResponseInputItem> squashedItems = new ArrayList<>();
     int systemIndex = -1;
     for (ResponseInputItem item : inputItems) {
-      if (isDeveloperInputMessage(item)) {
+      String role = inputMessageRole(item).orElse(null);
+      if ("developer".equals(role)) {
         developerTexts.add(extractInputMessageText(item).orElseGet(item::toString));
         continue;
       }
-      if (systemIndex < 0 && isSystemInputMessage(item)) {
+      if (systemIndex < 0 && "system".equals(role)) {
         systemIndex = squashedItems.size();
       }
       squashedItems.add(item);
@@ -47,14 +48,6 @@ final class ResponseInputMessages {
       squashedItems.add(0, systemInputItem(developerText));
     }
     return squashedItems;
-  }
-
-  private static boolean isDeveloperInputMessage(ResponseInputItem item) {
-    return "developer".equals(inputMessageRole(item).orElse(null));
-  }
-
-  private static boolean isSystemInputMessage(ResponseInputItem item) {
-    return "system".equals(inputMessageRole(item).orElse(null));
   }
 
   private static Optional<String> inputMessageRole(ResponseInputItem item) {
