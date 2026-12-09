@@ -35,6 +35,15 @@ class TextFormattingParserTest {
   }
 
   @Test
+  void unescapesOnlyAsciiPunctuationInLinkDestinations() {
+    TextFormattingParser.Result result =
+        TextFormattingParser.parse("[reference](https://example.com/a\\(b\\)/\\$\\—)");
+
+    assertEquals("https://example.com/a(b)/$\\—", result.text());
+    assertEquals(List.of(), result.formatting());
+  }
+
+  @Test
   void replacesEveryMarkdownLinkWithItsFullUrl() {
     TextFormattingParser.Result result =
         TextFormattingParser.parse(
