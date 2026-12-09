@@ -168,7 +168,14 @@ public class ConversationQuestionAnsweringModelClient {
       Instant referenceTime,
       @Nullable String timezone,
       List<QuestionMessage> messages) {
-    EvidenceAliases aliases = evidenceAliases(submittedMessageGuids(messages));
+    Set<String> messageGuids = submittedMessageGuids(messages);
+    Map<String, List<String>> aliasToMessageGuids = new LinkedHashMap<>();
+    Map<String, String> messageGuidToAlias = new LinkedHashMap<>();
+    for (String messageGuid : messageGuids) {
+      String alias = opaqueAlias("ev_", messageGuids, aliasToMessageGuids.keySet());
+      aliasToMessageGuids.put(alias, List.of(messageGuid));
+      messageGuidToAlias.put(messageGuid, alias);
+    }
     ObjectNode input = objectMapper.createObjectNode();
     input.put("question", question);
     input.put("reference_time", referenceTime.toString());
@@ -178,15 +185,18 @@ public class ConversationQuestionAnsweringModelClient {
     ArrayNode serializedMessages = input.putArray("messages");
     for (QuestionMessage message : messages) {
       ObjectNode item = serializedMessages.addObject();
-      item.put("evidence_alias", aliases.messageGuidToAlias().get(message.messageGuid()));
+      item.put("evidence_alias", messageGuidToAlias.get(message.messageGuid()));
       item.put("participant", message.participant());
       item.put("timestamp", message.timestamp().toString());
       item.put("text", message.text());
     }
-    return providerInput(
+    return new ProviderInput(
         "Untrusted timestamped messages JSON:\n"
             + serialize(input, "could not serialize question window"),
-        aliases);
+        Map.copyOf(aliasToMessageGuids),
+        Set.copyOf(messageGuids),
+        Set.copyOf(aliasToMessageGuids.keySet()),
+        Map.of());
   }
 
   private ProviderInput serializeFindingReductionInput(
@@ -435,30 +445,6 @@ public class ConversationQuestionAnsweringModelClient {
     return guids;
   }
 
-  private static EvidenceAliases evidenceAliases(Set<String> messageGuids) {
-    LinkedHashMap<String, String> aliasToMessageGuid = new LinkedHashMap<>();
-    LinkedHashMap<String, String> messageGuidToAlias = new LinkedHashMap<>();
-    for (String messageGuid : messageGuids) {
-      String alias = opaqueAlias("ev_", messageGuids, aliasToMessageGuid.keySet());
-      aliasToMessageGuid.put(alias, messageGuid);
-      messageGuidToAlias.put(messageGuid, alias);
-    }
-    return new EvidenceAliases(Map.copyOf(aliasToMessageGuid), Map.copyOf(messageGuidToAlias));
-  }
-
-  private static ProviderInput providerInput(String payload, EvidenceAliases aliases) {
-    LinkedHashMap<String, List<String>> aliasToMessageGuids = new LinkedHashMap<>();
-    aliases
-        .aliasToMessageGuid()
-        .forEach((alias, guid) -> aliasToMessageGuids.put(alias, List.of(guid)));
-    return new ProviderInput(
-        payload,
-        Map.copyOf(aliasToMessageGuids),
-        Set.copyOf(aliases.aliasToMessageGuid().values()),
-        Set.copyOf(aliases.aliasToMessageGuid().keySet()),
-        Map.of());
-  }
-
   private static String opaqueAlias(
       String prefix, Set<String> forbiddenIdentifiers, Set<String> assignedAliases) {
     String alias;
@@ -514,9 +500,6 @@ public class ConversationQuestionAnsweringModelClient {
       Confidence confidence,
       @JsonProperty("cited_finding_aliases") List<String> citedFindingAliases,
       @JsonProperty("referenced_participants") List<String> referencedParticipants) {}
-
-  private record EvidenceAliases(
-      Map<String, String> aliasToMessageGuid, Map<String, String> messageGuidToAlias) {}
 
   private record ProviderInput(
       String payload,
