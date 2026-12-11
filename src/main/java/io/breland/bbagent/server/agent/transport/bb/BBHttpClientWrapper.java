@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -447,18 +448,11 @@ public class BBHttpClientWrapper {
     if (StringUtils.isBlank(address)) {
       return List.of();
     }
-    return measuredOperation(
-        "get_contacts",
-        () -> {
-          ApiV1ContactGet200Response response =
-              contactApi.apiV1ContactGet(password).block(apiTimeout);
-          response = requirePresent(response, "get contacts");
-          requireSuccessfulResponse(response.getStatus(), response.getMessage(), "get contacts");
-          if (response.getData() == null || response.getData().isEmpty()) {
-            return List.of();
-          }
+    return mapContacts(
+        apiTimeout,
+        contacts -> {
           LinkedHashSet<String> matches = new LinkedHashSet<>();
-          for (Contact contact : response.getData()) {
+          for (Contact contact : contacts) {
             List<String> contactAddresses = contactAddresses(contact);
             boolean containsAddress =
                 contactAddresses.stream()
@@ -472,21 +466,25 @@ public class BBHttpClientWrapper {
   }
 
   public List<BlueBubblesContactIdentity> getContactIdentitiesForQuestion(Duration remaining) {
-    Duration timeout = questionHistoryTimeout(remaining);
+    return mapContacts(
+        questionHistoryTimeout(remaining),
+        contacts ->
+            contacts.stream()
+                .filter(Objects::nonNull)
+                .map(BBHttpClientWrapper::contactIdentity)
+                .filter(identity -> !identity.addresses().isEmpty())
+                .toList());
+  }
+
+  private <T> List<T> mapContacts(Duration timeout, Function<List<Contact>, List<T>> mapper) {
     return measuredOperation(
         "get_contacts",
         () -> {
-          ApiV1ContactGet200Response response = contactApi.apiV1ContactGet(password).block(timeout);
-          response = requirePresent(response, "get contacts");
+          ApiV1ContactGet200Response response =
+              requirePresent(contactApi.apiV1ContactGet(password).block(timeout), "get contacts");
           requireSuccessfulResponse(response.getStatus(), response.getMessage(), "get contacts");
-          if (response.getData() == null || response.getData().isEmpty()) {
-            return List.of();
-          }
-          return response.getData().stream()
-              .filter(Objects::nonNull)
-              .map(BBHttpClientWrapper::contactIdentity)
-              .filter(identity -> !identity.addresses().isEmpty())
-              .toList();
+          List<Contact> contacts = response.getData();
+          return contacts == null || contacts.isEmpty() ? List.of() : mapper.apply(contacts);
         });
   }
 
