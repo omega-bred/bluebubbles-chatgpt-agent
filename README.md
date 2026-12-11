@@ -71,6 +71,8 @@ message history in the same conversation. The model selects references and their
 fetches and transfers image bytes directly. Arbitrary attachment URLs and photos from other chats
 are not accepted. BlueBubbles' converted attachment download supports iPhone photos when it returns
 PNG/JPEG; the bridge detects the actual format instead of relying on the original HEIC MIME label.
+For wall art, BlueChat scales photo attachments over 20 million pixels proportionally to a longest
+edge of 1536 pixels before submission.
 
 The server must advertise `showNewArt`, `getCurrentArt`, `showImage`, `composeArt`, and `getArtStatus`
 at the configured `WALLART_MCP_BASE_URL` / `WALLART_MCP_ENDPOINT`. Composition accepts 1–16 PNG/JPEG

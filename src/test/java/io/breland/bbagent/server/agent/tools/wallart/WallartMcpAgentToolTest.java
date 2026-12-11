@@ -6,15 +6,23 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.breland.bbagent.server.agent.AgentOutboundService;
+import io.breland.bbagent.server.agent.ChatImage;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
 import io.breland.bbagent.server.agent.tools.ToolContext;
 import io.breland.bbagent.server.agent.tools.ToolContextFixture;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
 import io.modelcontextprotocol.spec.McpSchema;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
 class WallartMcpAgentToolTest {
@@ -125,6 +133,46 @@ class WallartMcpAgentToolTest {
                     images.size() == 2
                         && images.get(0).get("description").equals("base scene")
                         && images.get(1).get("description").equals("person")));
+  }
+
+  @Test
+  void composesWithResizedIphoneAttachment(@TempDir Path directory) throws Exception {
+    Path convertedPhoto = directory.resolve("converted.jpg");
+    assertTrue(
+        ImageIO.write(
+            new BufferedImage(6000, 4000, BufferedImage.TYPE_3BYTE_BGR),
+            "jpeg",
+            convertedPhoto.toFile()));
+    when(bb.getAttachment("photo-guid")).thenReturn(convertedPhoto);
+    when(client.composeArt(anyString(), anyList())).thenReturn("submitted");
+    var context =
+        context(
+            List.of(
+                new IncomingAttachment(
+                    "photo-guid", "image/heic", "photo.heic", null, null, null)));
+
+    assertEquals(
+        "submitted",
+        call(
+            "composeArt",
+            context,
+            """
+        {"prompt":"Add this person","images":[
+          {"source":"attachment","index":1,"description":"person"}]}
+        """));
+
+    ArgumentCaptor<List<Map<String, Object>>> references = ArgumentCaptor.forClass(List.class);
+    verify(client).composeArt(eq("Add this person"), references.capture());
+    assertEquals(1, references.getValue().size());
+    var reference = references.getValue().getFirst();
+    assertEquals("person", reference.get("description"));
+    assertEquals("image/jpeg", reference.get("mime_type"));
+    var submitted = ChatImage.decodePngOrJpeg((String) reference.get("data"));
+    assertEquals("image/jpeg", submitted.mimeType());
+    var resized = ImageIO.read(new ByteArrayInputStream(submitted.bytes()));
+    assertEquals(1536, resized.getWidth());
+    assertEquals(1024, resized.getHeight());
+    assertFalse(Files.exists(convertedPhoto));
   }
 
   @Test

@@ -221,16 +221,16 @@ public class WallartImageInputs {
                 .readWithinLimit(ChatImage.MAX_BYTES)
                 .orElseThrow(
                     () -> new IllegalArgumentException("Each image must be at most 10 MiB."));
-        return ChatImage.pngOrJpeg(bytes);
+        return ChatImage.wallartAttachment(bytes);
       } catch (IOException e) {
         throw new IllegalStateException("Unable to read the selected image", e);
       }
     }
     if (StringUtils.isNotBlank(attachment.base64()))
-      return ChatImage.decodePngOrJpeg(attachment.base64());
+      return ChatImage.decodeWallartAttachment(attachment.base64());
     String dataUrl = attachment.dataUrl();
     if (dataUrl != null && dataUrl.startsWith("data:image/") && dataUrl.contains(";base64,")) {
-      return ChatImage.decodePngOrJpeg(StringUtils.substringAfter(dataUrl, ";base64,"));
+      return ChatImage.decodeWallartAttachment(StringUtils.substringAfter(dataUrl, ";base64,"));
     }
     throw new IllegalArgumentException(
         "The selected image has no downloadable attachment. Attach a PNG or JPEG photo.");

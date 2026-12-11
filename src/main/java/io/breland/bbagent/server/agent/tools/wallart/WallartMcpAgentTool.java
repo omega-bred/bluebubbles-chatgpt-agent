@@ -115,7 +115,7 @@ public class WallartMcpAgentTool implements ToolProvider {
             }),
         guarded(
             SHOW_IMAGE,
-            "Display a supplied photo on the dining room LED wall without AI generation. Select an attachment reference; the bridge transfers its bytes. PNG/JPEG, up to 10 MiB and 20 million pixels. No resizing; transparency becomes black."
+            "Display a supplied photo on the dining room LED wall without AI generation. Select a PNG/JPEG photo reference up to 10 MiB. The bridge resizes attachments over 20 million pixels before submission. Transparent areas render black."
                 + SUBMISSION_GUIDANCE,
             functionParameters(
                 objectSchema(Map.of("image", imageReferenceSchema()), List.of("image"))),
@@ -133,7 +133,7 @@ public class WallartMcpAgentTool implements ToolProvider {
             }),
         guarded(
             COMPOSE_ART,
-            "Edit or combine photos/reference images with a prompt, then display generated art on the dining room LED wall. Use attachment references from this chat, source=current_art to edit the current artwork, or source=group_icon for this group's current chat photo. For people's contact/profile photos first use listWallartContactPhotos, then source=all_contact_photos for everyone or source=contact_photo with a returned participant for selected people. Never silently omit a missing person. Order is preserved: base scene first, people/details next; label each description and explain placement in prompt. 1-16 PNG/JPEG images, 10 MiB/20 million pixels each, 20 MiB total including server PNG conversion. Never supply base64 or image URLs."
+            "Edit or combine photos/reference images with a prompt, then display generated art on the dining room LED wall. Use attachment references from this chat, source=current_art to edit the current artwork, or source=group_icon for this group's current chat photo. For people's contact/profile photos first use listWallartContactPhotos, then source=all_contact_photos for everyone or source=contact_photo with a returned participant for selected people. Never silently omit a missing person. Order is preserved: base scene first, people/details next; label each description and explain placement in prompt. 1-16 PNG/JPEG images, 10 MiB/20 million pixels each, 20 MiB total including server PNG conversion. The bridge resizes attachments over 20 million pixels before submission. Never supply base64 or image URLs."
                 + SUBMISSION_GUIDANCE,
             functionParameters(
                 objectSchema(
