@@ -12,7 +12,9 @@ import io.breland.bbagent.server.agent.IncomingMessage;
 import io.breland.bbagent.server.agent.cadence.models.IncomingAttachment;
 import io.breland.bbagent.server.agent.tools.wallart.WallartImageInputs.ImageReference;
 import io.breland.bbagent.server.agent.transport.bb.BBHttpClientWrapper;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -67,6 +69,40 @@ class WallartImageInputsTest {
     assertEquals("second", result.get(0).get("description"));
     assertEquals("first", result.get(1).get("description"));
     assertEquals(data, result.get(1).get("data"));
+    verifyNoInteractions(bb);
+  }
+
+  @Test
+  void resizesInlinePngAttachmentsAndPreservesTransparency() throws Exception {
+    var image = new BufferedImage(4000, 6000, BufferedImage.TYPE_INT_ARGB);
+    var graphics = image.createGraphics();
+    try {
+      graphics.setColor(new Color(64, 32, 16, 128));
+      graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+    } finally {
+      graphics.dispose();
+    }
+    var bytes = new ByteArrayOutputStream();
+    assertTrue(ImageIO.write(image, "png", bytes));
+    String data = Base64.getEncoder().encodeToString(bytes.toByteArray());
+    var message =
+        message(
+            List.of(
+                new IncomingAttachment(null, "image/png", "first.png", null, null, data),
+                new IncomingAttachment(
+                    null, "image/png", "second.png", null, "data:image/png;base64," + data, null)));
+
+    var result = inputs.resolve(message, List.of(ref(1), ref(2)));
+    assertEquals(2, result.size());
+    for (var reference : result) {
+      assertEquals("image/png", reference.get("mime_type"));
+      var submitted = ChatImage.decodePngOrJpeg((String) reference.get("data"));
+      assertEquals("image/png", submitted.mimeType());
+      var resized = ImageIO.read(new ByteArrayInputStream(submitted.bytes()));
+      assertEquals(1024, resized.getWidth());
+      assertEquals(1536, resized.getHeight());
+      assertEquals(128, resized.getRGB(0, 0) >>> 24);
+    }
     verifyNoInteractions(bb);
   }
 
@@ -253,6 +289,11 @@ class WallartImageInputsTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> ChatImage.decodePngOrJpeg(Base64.getEncoder().encodeToString(bytes)));
+    java.nio.ByteBuffer.wrap(bytes).putInt(16, 50_000).putInt(20, 500);
+    assertEquals(
+        "This photo is too large to resize for wall art.",
+        assertThrows(IllegalArgumentException.class, () -> ChatImage.wallartAttachment(bytes))
+            .getMessage());
     ByteArrayOutputStream gif = new ByteArrayOutputStream();
     ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "gif", gif);
     assertThrows(
