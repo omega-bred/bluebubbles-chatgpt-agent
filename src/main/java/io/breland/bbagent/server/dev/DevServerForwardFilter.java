@@ -4,12 +4,16 @@ import jakarta.annotation.PreDestroy;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.apache.hc.client5.http.classic.methods.HttpDelete;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -24,15 +28,16 @@ import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntityContainer;
 import org.apache.hc.core5.http.io.entity.InputStreamEntity;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExecutionChain;
-import org.springframework.web.servlet.handler.HandlerMappingIntrospector;
-import org.springframework.web.servlet.handler.MatchableHandlerMapping;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
+import org.springframework.web.util.ServletRequestPathUtils;
 
 /**
  * Filter used during development to forward unknown requests to the front-end dev server running on
@@ -60,10 +65,10 @@ public class DevServerForwardFilter extends OncePerRequestFilter {
           "transfer-encoding",
           "upgrade");
   private final CloseableHttpClient httpClient = HttpClients.createDefault();
-  private final HandlerMappingIntrospector handlerMappingIntrospector;
+  private final ObjectProvider<HandlerMapping> handlerMappings;
 
-  public DevServerForwardFilter(HandlerMappingIntrospector handlerMappingIntrospector) {
-    this.handlerMappingIntrospector = handlerMappingIntrospector;
+  public DevServerForwardFilter(ObjectProvider<HandlerMapping> handlerMappings) {
+    this.handlerMappings = handlerMappings;
   }
 
   @PreDestroy
@@ -131,24 +136,60 @@ public class DevServerForwardFilter extends OncePerRequestFilter {
     }
   }
 
-  private boolean hasHandler(HttpServletRequest request) throws ServletException {
+  boolean hasHandler(HttpServletRequest request) throws ServletException {
     if (request.getRequestURI().equals("/")) {
       return false;
     }
     try {
-      MatchableHandlerMapping mapping =
-          handlerMappingIntrospector.getMatchableHandlerMapping(request);
-      if (mapping != null) {
-        HandlerExecutionChain handler = mapping.getHandler(request);
-        if (handler != null && handler.getHandler() instanceof ResourceHttpRequestHandler) {
-          return false;
+      // Handler lookup sets MVC attributes. Keep those and the parsed path off the real request
+      // until DispatcherServlet handles it, just as the former introspector did.
+      HttpServletRequest lookupRequest = new HandlerLookupRequest(request);
+      ServletRequestPathUtils.parseAndCache(lookupRequest);
+      for (HandlerMapping mapping : handlerMappings.orderedStream().toList()) {
+        HandlerExecutionChain handler = mapping.getHandler(lookupRequest);
+        if (handler != null) {
+          return !(handler.getHandler() instanceof ResourceHttpRequestHandler);
         }
       }
-      return mapping != null;
+      return false;
     } catch (IllegalStateException ex) {
       return false;
     } catch (Exception ex) {
       throw new ServletException(ex);
+    }
+  }
+
+  private static class HandlerLookupRequest extends HttpServletRequestWrapper {
+    private final Map<String, Object> attributes = new HashMap<>();
+
+    HandlerLookupRequest(HttpServletRequest request) {
+      super(request);
+      Collections.list(request.getAttributeNames())
+          .forEach(name -> attributes.put(name, request.getAttribute(name)));
+    }
+
+    @Override
+    public Object getAttribute(String name) {
+      return attributes.get(name);
+    }
+
+    @Override
+    public Enumeration<String> getAttributeNames() {
+      return Collections.enumeration(attributes.keySet());
+    }
+
+    @Override
+    public void setAttribute(String name, Object value) {
+      if (value == null) {
+        removeAttribute(name);
+      } else {
+        attributes.put(name, value);
+      }
+    }
+
+    @Override
+    public void removeAttribute(String name) {
+      attributes.remove(name);
     }
   }
 
