@@ -93,18 +93,14 @@ public class BlueBubblesMessageTransport implements MessageTransport {
             .withAttachments(
                 io.breland.bbagent.server.agent.cadence.models.IncomingAttachment.fromHistory(
                     msg.getAttachments(), bbHttpClientWrapper.getObjectMapper()));
-    Instant timestamp =
-        hydratedMessage != null && hydratedMessage.timestamp() != null
-            ? hydratedMessage.timestamp()
-            : Instant.now();
     if (Boolean.TRUE.equals(msg.getIsFromMe())) {
       String text = AssistantMessageText.stripLeadingMessageGuid(hydratedMessage.text());
       state.addTurn(
           ConversationTurn.assistant(
               text == null || text.isBlank() ? "[no text]" : text,
-              timestamp,
+              hydratedMessage.timestamp(),
               hydratedMessage.metadataForHistory()));
-    } else if (hydratedMessage != null) {
+    } else {
       state.recordIncomingTurnIfAbsent(hydratedMessage);
     }
   }
