@@ -11,6 +11,7 @@ import io.breland.bbagent.server.agent.account.AgentAccountResolver;
 import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.AuthorizedGroup;
 import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.ConversationRecord;
 import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.DigestBatch;
+import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.DigestWorkClaim;
 import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.ExtractionBatch;
 import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.ExtractionCandidate;
 import io.breland.bbagent.server.agent.memory.ConversationMemoryModels.JournalMessage;
@@ -113,6 +114,31 @@ class ConversationMemoryStoreTest {
         .isEmpty();
     assertThat(store.findCurrentlyAuthorizedGroup(accountId, "lxmf", "missing-group", now))
         .isEmpty();
+  }
+
+  @Test
+  void digestWorkSeedKeepsTheRowInsertedByAnotherReconciler() {
+    String conversationId =
+        store.upsertConversation("bluebubbles", "iMessage;+;digest-seed", true, null, OBSERVED_AT);
+    Instant periodStart = OBSERVED_AT.minus(Duration.ofDays(1));
+    Instant availableAt = OBSERVED_AT.plusSeconds(60);
+    ConversationMemoryStore competingStore =
+        new ConversationMemoryStore(
+            new JdbcTemplate(dataSource) {
+              @Override
+              public int update(String sql, Object... args) {
+                // Interleave the other reconciler's seed immediately before the write.
+                store.seedDigestWork(conversationId, periodStart, OBSERVED_AT, availableAt);
+                return super.update(sql, args);
+              }
+            });
+
+    competingStore.seedDigestWork(conversationId, periodStart, OBSERVED_AT, OBSERVED_AT);
+
+    assertThat(store.claimDueDigestWork("worker", OBSERVED_AT, 10)).isEmpty();
+    assertThat(store.claimDueDigestWork("worker", availableAt, 10))
+        .extracting(DigestWorkClaim::conversationId)
+        .containsExactly(conversationId);
   }
 
   @Test
