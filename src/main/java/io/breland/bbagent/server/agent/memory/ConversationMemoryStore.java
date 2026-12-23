@@ -1040,24 +1040,12 @@ public class ConversationMemoryStore {
   @Transactional
   public void seedDigestWork(
       String conversationId, Instant periodStart, Instant periodEnd, Instant availableAt) {
-    Integer existing =
-        jdbcTemplate.queryForObject(
-            """
-            select count(*) from conversation_digest_work
-             where conversation_id = ? and period_start = ? and period_end = ?
-            """,
-            Integer.class,
-            conversationId,
-            periodStart,
-            periodEnd);
-    if (existing != null && existing > 0) {
-      return;
-    }
     jdbcTemplate.update(
         """
         insert into conversation_digest_work
           (conversation_id, period_start, period_end, available_at, attempt_count, updated_at)
         values (?, ?, ?, ?, 0, ?)
+        on conflict do nothing
         """,
         conversationId,
         periodStart,
