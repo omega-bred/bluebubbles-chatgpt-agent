@@ -174,9 +174,9 @@ public class BtcpaySubscriptionProvider implements SubscriptionProvider {
     if (StringUtils.isNotBlank(request.email())) {
       body.put("newSubscriberEmail", request.email());
     }
-    body.put("metadata", metadata(request));
-    body.put("invoiceMetadata", metadata(request));
-    body.put("newSubscriberMetadata", metadata(request));
+    body.put("metadata", request.reconciliationMetadata(PROVIDER_KEY));
+    body.put("invoiceMetadata", request.reconciliationMetadata(PROVIDER_KEY));
+    body.put("newSubscriberMetadata", request.reconciliationMetadata(PROVIDER_KEY));
     return body;
   }
 
@@ -232,15 +232,6 @@ public class BtcpaySubscriptionProvider implements SubscriptionProvider {
       return SubscriptionStatuses.SUBSCRIPTION_PAST_DUE;
     }
     return SubscriptionStatuses.SUBSCRIPTION_EXPIRED;
-  }
-
-  private static Map<String, Object> metadata(CheckoutRequest request) {
-    Map<String, Object> metadata = new LinkedHashMap<>();
-    metadata.put("bbagent_account_id", request.accountId());
-    metadata.put("bbagent_checkout_id", request.internalCheckoutSessionId());
-    metadata.put("bbagent_plan_key", request.plan().getKey());
-    metadata.put("bbagent_provider", PROVIDER_KEY);
-    return metadata;
   }
 
   private String providerCustomerSelector(JsonNode payload) {

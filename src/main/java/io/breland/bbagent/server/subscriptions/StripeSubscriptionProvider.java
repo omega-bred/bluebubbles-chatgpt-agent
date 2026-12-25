@@ -20,7 +20,6 @@ import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.billingportal.SessionCreateParams;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -48,7 +47,7 @@ public class StripeSubscriptionProvider implements SubscriptionProvider {
   public ProviderCheckoutSession createCheckout(CheckoutRequest request) {
     ensureConfigured();
     ensureProviderPlanConfigured(request.providerPlan());
-    Map<String, String> metadata = metadata(request);
+    Map<String, String> metadata = request.reconciliationMetadata(PROVIDER_KEY);
     com.stripe.param.checkout.SessionCreateParams.Builder builder =
         com.stripe.param.checkout.SessionCreateParams.builder()
             .setMode(com.stripe.param.checkout.SessionCreateParams.Mode.SUBSCRIPTION)
@@ -313,15 +312,6 @@ public class StripeSubscriptionProvider implements SubscriptionProvider {
       case "incomplete" -> SubscriptionStatuses.SUBSCRIPTION_PENDING;
       default -> SubscriptionStatuses.SUBSCRIPTION_UNKNOWN;
     };
-  }
-
-  private static Map<String, String> metadata(CheckoutRequest request) {
-    Map<String, String> metadata = new LinkedHashMap<>();
-    metadata.put("bbagent_account_id", request.accountId());
-    metadata.put("bbagent_checkout_id", request.internalCheckoutSessionId());
-    metadata.put("bbagent_plan_key", request.plan().getKey());
-    metadata.put("bbagent_provider", PROVIDER_KEY);
-    return metadata;
   }
 
   private String metadataValue(JsonNode node, String key) {
