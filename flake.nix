@@ -242,6 +242,7 @@
             postgresql
             stripeCli
             pkgs.which
+            pkgs.yq-go
             pkgs.zsh
           ]
           ++ darwinAppleTools
