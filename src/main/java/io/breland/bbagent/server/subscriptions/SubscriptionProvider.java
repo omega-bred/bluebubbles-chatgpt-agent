@@ -1,6 +1,8 @@
 package io.breland.bbagent.server.subscriptions;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.lang.Nullable;
 
@@ -31,7 +33,16 @@ public interface SubscriptionProvider {
       SubscriptionProperties.ProviderPlan providerPlan,
       String returnUrl,
       int durationMinutes,
-      int trialDurationDays) {}
+      int trialDurationDays) {
+    Map<String, String> reconciliationMetadata(String providerKey) {
+      Map<String, String> metadata = new LinkedHashMap<>();
+      metadata.put("bbagent_account_id", accountId());
+      metadata.put("bbagent_checkout_id", internalCheckoutSessionId());
+      metadata.put("bbagent_plan_key", plan().getKey());
+      metadata.put("bbagent_provider", providerKey);
+      return metadata;
+    }
+  }
 
   record PortalRequest(
       String accountId,

@@ -243,7 +243,6 @@ class BtcpaySubscriptionProviderTest {
   }
 
   @Test
-  @SuppressWarnings("unchecked")
   void checkoutBodyCreatesNewSubscriberCheckoutWithoutCustomerSelector() {
     SubscriptionProperties.Plan plan = new SubscriptionProperties.Plan();
     plan.setKey("premium_monthly");
@@ -262,6 +261,12 @@ class BtcpaySubscriptionProviderTest {
             30);
 
     Map<String, Object> body = BtcpaySubscriptionProvider.checkoutBody("store-1", request);
+    Map<String, String> expectedMetadata =
+        Map.of(
+            "bbagent_account_id", "account-1",
+            "bbagent_checkout_id", "checkout-1",
+            "bbagent_plan_key", "premium_monthly",
+            "bbagent_provider", "btcpay");
 
     assertThat(body)
         .containsEntry("storeId", "store-1")
@@ -269,10 +274,10 @@ class BtcpaySubscriptionProviderTest {
         .containsEntry("planId", "plan-1")
         .containsEntry("isTrial", true)
         .containsEntry("newSubscriberEmail", "person@example.com")
+        .containsEntry("metadata", expectedMetadata)
+        .containsEntry("invoiceMetadata", expectedMetadata)
+        .containsEntry("newSubscriberMetadata", expectedMetadata)
         .doesNotContainKey("customerSelector");
-    assertThat((Map<String, Object>) body.get("newSubscriberMetadata"))
-        .containsEntry("bbagent_account_id", "account-1")
-        .containsEntry("bbagent_checkout_id", "checkout-1");
   }
 
   @Test
