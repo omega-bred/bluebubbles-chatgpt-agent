@@ -176,6 +176,8 @@ jobs:
     # Only update manifests on pushes to main
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     steps:
       - name: Checkout repository (main)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -195,8 +197,8 @@ jobs:
           git config --global user.email "robot@bre.land"
           git config --global user.name "Bre.land Robot"
 
-      - name: Update image in kustomize
-        working-directory: manifests/bluebubbles-chatgpt-agent
+      - name: Publish image tags
+        id: publish
         env:
           # Set this secret to the image name used in your manifests, e.g. "registry.breland.io/omega-bred/bluebubbles-chatgpt-agent"
           # If not set, it falls back to "ghcr.io/${{ github.repository }}"
@@ -204,46 +206,56 @@ jobs:
           KUSTOMIZE_LXMF_BRIDGE_IMAGE_NAME: ${{ secrets.KUSTOMIZE_LXMF_BRIDGE_IMAGE_NAME }}
           BUILD_SHA: ${{ github.sha }}
           BUILD_RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          IMAGE_NAME="${KUSTOMIZE_IMAGE_NAME:-}"
-          if [ -z "$IMAGE_NAME" ]; then
-            IMAGE_NAME="ghcr.io/${{ github.repository }}"
-          fi
-          LXMF_BRIDGE_IMAGE_NAME="${KUSTOMIZE_LXMF_BRIDGE_IMAGE_NAME:-}"
-          if [ -z "$LXMF_BRIDGE_IMAGE_NAME" ]; then
-            LXMF_BRIDGE_IMAGE_NAME="ghcr.io/${{ github.repository }}-lxmf-bridge"
-          fi
-          NEW_TAG="${BUILD_SHA}-${BUILD_RUN_NUMBER}"
-          echo "Setting image ${IMAGE_NAME} to tag ${NEW_TAG}"
-          nix develop ../.. --command kustomize edit set image "${IMAGE_NAME}=${IMAGE_NAME}:${NEW_TAG}"
-          echo "Setting image ${LXMF_BRIDGE_IMAGE_NAME} to tag ${NEW_TAG}"
-          nix develop ../.. --command kustomize edit set image "${LXMF_BRIDGE_IMAGE_NAME}=${LXMF_BRIDGE_IMAGE_NAME}:${NEW_TAG}"
-          nix develop ../.. --command kustomize edit set image "lxmf-free-tier-canary=${LXMF_BRIDGE_IMAGE_NAME}:${NEW_TAG}"
-
-      - name: Commit changes (if any)
-        run: |
-          if git diff --quiet; then
-            echo "No manifest changes; nothing to commit."
-            exit 0
-          fi
-          git add manifests/bluebubbles-chatgpt-agent
-          git commit -m "Update Kube manifest [skip ci]"
-
-      - name: Rebase onto latest main
-        run: |
-          git pull --rebase origin main
-
-      - name: Push changes
-        env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git push origin HEAD:main
+          nix develop --command bash -s <<'PUBLISH'
+          set -euo pipefail
+          export IMAGE_NAME="${KUSTOMIZE_IMAGE_NAME:-ghcr.io/${GITHUB_REPOSITORY}}"
+          bridge_image="${KUSTOMIZE_LXMF_BRIDGE_IMAGE_NAME:-ghcr.io/${GITHUB_REPOSITORY}-lxmf-bridge}"
+          new_tag="${BUILD_SHA}-${BUILD_RUN_NUMBER}"
+          manifest_dir=manifests/bluebubbles-chatgpt-agent
+          manifest="$manifest_dir/kustomization.yaml"
+
+          git fetch --no-tags origin main
+          for attempt in 1 2 3; do
+            base=$(git rev-parse FETCH_HEAD)
+            git switch --detach "$base"
+            published_tag=$(yq -r '.images[] | select(.name == strenv(IMAGE_NAME)) | .newTag' "$manifest")
+            if [[ "$published_tag" =~ ^[0-9a-f]{40}-([0-9]+)$ ]] &&
+                (( 10#${BASH_REMATCH[1]} > 10#$BUILD_RUN_NUMBER )); then
+              echo "Image $new_tag was superseded by $published_tag."
+              exit 0
+            fi
+
+            (
+              cd "$manifest_dir"
+              kustomize edit set image "$IMAGE_NAME=$IMAGE_NAME:$new_tag" \
+                "$bridge_image=$bridge_image:$new_tag" "lxmf-free-tier-canary=$bridge_image:$new_tag"
+            )
+            if ! git diff --quiet -- "$manifest"; then
+              git add -- "$manifest"
+              git commit -m "Update Kube manifest [skip ci]"
+              if ! git push origin HEAD:refs/heads/main; then
+                git fetch --no-tags origin main
+                if [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]; then
+                  exit 1
+                fi
+                echo "main advanced during image promotion (attempt $attempt)."
+                continue
+              fi
+            fi
+
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          done
+          echo "::error::Could not publish $new_tag after three attempts."
+          exit 1
+          PUBLISH
 
   linear_release:
     name: Sync Linear Release
     needs: update_manifest
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip ci]') }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip ci]') && needs.update_manifest.outputs.published == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
