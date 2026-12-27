@@ -5,6 +5,7 @@ import com.openai.models.responses.ResponseCreateParams;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
@@ -97,16 +98,11 @@ public class OperationalMetricsService {
       Duration duration) {
     Tags tags =
         Tags.of(
-            "transport",
-            tagValue(transport, "unknown"),
-            "tool_name",
-            tagValue(toolName, "unknown"),
-            "tool_category",
-            tagValue(toolCategory, "other"),
-            "outcome",
-            outcome(success),
-            "failure_type",
-            failureTag(success, failureType));
+            Tag.of("transport", tagValue(transport, "unknown")),
+            Tag.of("tool_name", tagValue(toolName, "unknown")),
+            Tag.of("tool_category", tagValue(toolCategory, "other")),
+            outcomeTag(success),
+            failureTypeTag(success, failureType));
     recordDurationAndCount(
         "bbagent.agent.tool.invocation", "Agent tool invocation", duration, tags);
   }
@@ -141,18 +137,12 @@ public class OperationalMetricsService {
       Duration duration) {
     Tags tags =
         Tags.of(
-            "transport",
-            tagValue(transport, "unknown"),
-            "operation",
-            tagValue(operation, "unknown"),
-            "provider",
-            tagValue(provider, "unknown"),
-            "model",
-            modelTagValue(model),
-            "outcome",
-            outcome(success),
-            "failure_type",
-            failureTag(success, failureType));
+            Tag.of("transport", tagValue(transport, "unknown")),
+            Tag.of("operation", tagValue(operation, "unknown")),
+            Tag.of("provider", tagValue(provider, "unknown")),
+            Tag.of("model", modelTagValue(model)),
+            outcomeTag(success),
+            failureTypeTag(success, failureType));
     recordDurationAndCount("bbagent.agent.llm.call", "Agent LLM call", duration, tags);
   }
 
@@ -193,12 +183,9 @@ public class OperationalMetricsService {
 
     Tags tags =
         Tags.of(
-            "outcome",
-            outcome(healthy),
-            "icloud_connected",
-            Boolean.toString(iCloudConnected),
-            "failure_type",
-            failureTag(healthy, failureType));
+            outcomeTag(healthy),
+            Tag.of("icloud_connected", Boolean.toString(iCloudConnected)),
+            failureTypeTag(healthy, failureType));
     recordDurationAndCount(
         "bbagent.bluebubbles.health.check", "BlueBubbles scheduled health check", duration, tags);
   }
@@ -227,8 +214,7 @@ public class OperationalMetricsService {
 
   public void recordMemoryExtraction(
       boolean success, @Nullable String failureType, Duration duration) {
-    Tags tags =
-        Tags.of("outcome", outcome(success), "failure_type", failureTag(success, failureType));
+    Tags tags = Tags.of(outcomeTag(success), failureTypeTag(success, failureType));
     recordDurationAndCount(
         "bbagent.memory.extraction", "Conversation memory extraction", duration, tags);
   }
@@ -266,8 +252,7 @@ public class OperationalMetricsService {
 
   public void recordMemoryCatchup(
       boolean success, @Nullable String failureType, Duration duration) {
-    Tags tags =
-        Tags.of("outcome", outcome(success), "failure_type", failureTag(success, failureType));
+    Tags tags = Tags.of(outcomeTag(success), failureTypeTag(success, failureType));
     recordDurationAndCount(
         "bbagent.memory.catchup", "Conversation memory catch-up", duration, tags);
   }
@@ -285,14 +270,10 @@ public class OperationalMetricsService {
       Duration duration) {
     Tags tags =
         Tags.of(
-            "action",
-            tagValue(action, "unknown"),
-            "model",
-            modelTagValue(model),
-            "outcome",
-            outcome(success),
-            "failure_type",
-            failureTag(success, failureType));
+            Tag.of("action", tagValue(action, "unknown")),
+            Tag.of("model", modelTagValue(model)),
+            outcomeTag(success),
+            failureTypeTag(success, failureType));
     recordDurationAndCount(
         "bbagent.memory.question.answer", "Group question answer", duration, tags);
     incrementCounter(
@@ -326,12 +307,9 @@ public class OperationalMetricsService {
       String deliveryMode, boolean success, @Nullable String failureType, Duration duration) {
     Tags tags =
         Tags.of(
-            "delivery_mode",
-            tagValue(deliveryMode, "unknown"),
-            "outcome",
-            outcome(success),
-            "failure_type",
-            failureTag(success, failureType));
+            Tag.of("delivery_mode", tagValue(deliveryMode, "unknown")),
+            outcomeTag(success),
+            failureTypeTag(success, failureType));
     recordDurationAndCount(
         "bbagent.memory.proactive.delivery",
         "Proactive conversation memory delivery",
@@ -375,12 +353,9 @@ public class OperationalMetricsService {
   private static Tags operationTags(
       String operation, boolean success, @Nullable String failureType) {
     return Tags.of(
-        "operation",
-        tagValue(operation, "unknown"),
-        "outcome",
-        outcome(success),
-        "failure_type",
-        failureTag(success, failureType));
+        Tag.of("operation", tagValue(operation, "unknown")),
+        outcomeTag(success),
+        failureTypeTag(success, failureType));
   }
 
   private void recordDurationAndCount(
@@ -454,12 +429,12 @@ public class OperationalMetricsService {
     return "unknown";
   }
 
-  private static String outcome(boolean success) {
-    return success ? OUTCOME_SUCCESS : OUTCOME_FAILURE;
+  private static Tag outcomeTag(boolean success) {
+    return Tag.of("outcome", success ? OUTCOME_SUCCESS : OUTCOME_FAILURE);
   }
 
-  private static String failureTag(boolean success, @Nullable String failureType) {
-    return success ? FAILURE_NONE : tagValue(failureType, "unknown");
+  private static Tag failureTypeTag(boolean success, @Nullable String failureType) {
+    return Tag.of("failure_type", success ? FAILURE_NONE : tagValue(failureType, "unknown"));
   }
 
   private static String tagValue(@Nullable String value, String fallback) {
