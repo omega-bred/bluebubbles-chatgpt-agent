@@ -92,10 +92,8 @@ public class BtcpaySubscriptionProvider implements SubscriptionProvider {
 
   @Override
   public ProviderSubscription fetchSubscription(SubscriptionLookup lookup) {
-    JsonNode response =
-        subscriberRequest(lookup, HttpMethod.GET, "").retrieve().body(JsonNode.class);
     return toProviderSubscription(
-        lookup, response == null ? objectMapper.createObjectNode() : response);
+        lookup, retrieveJson(subscriberRequest(lookup, HttpMethod.GET, "")));
   }
 
   @Override
@@ -103,17 +101,13 @@ public class BtcpaySubscriptionProvider implements SubscriptionProvider {
     RestClient.RequestBodySpec request = subscriberRequest(lookup, HttpMethod.POST, "/suspend");
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("reason", StringUtils.defaultIfBlank(reason, "Suspended by bbagent admin"));
-    JsonNode response = request.body(body).retrieve().body(JsonNode.class);
-    return toProviderSubscription(
-        lookup, response == null ? objectMapper.createObjectNode() : response);
+    return toProviderSubscription(lookup, retrieveJson(request.body(body)));
   }
 
   @Override
   public ProviderSubscription unsuspendSubscription(SubscriptionLookup lookup) {
-    JsonNode response =
-        subscriberRequest(lookup, HttpMethod.POST, "/unsuspend").retrieve().body(JsonNode.class);
     return toProviderSubscription(
-        lookup, response == null ? objectMapper.createObjectNode() : response);
+        lookup, retrieveJson(subscriberRequest(lookup, HttpMethod.POST, "/unsuspend")));
   }
 
   @Override
@@ -280,14 +274,12 @@ public class BtcpaySubscriptionProvider implements SubscriptionProvider {
   }
 
   private JsonNode postJson(String uri, Map<String, Object> body) {
-    JsonNode response =
-        restClient
-            .post()
-            .uri(uri)
-            .header(HttpHeaders.AUTHORIZATION, authHeader())
-            .body(body)
-            .retrieve()
-            .body(JsonNode.class);
+    return retrieveJson(
+        restClient.post().uri(uri).header(HttpHeaders.AUTHORIZATION, authHeader()).body(body));
+  }
+
+  private JsonNode retrieveJson(RestClient.RequestHeadersSpec<?> request) {
+    JsonNode response = request.retrieve().body(JsonNode.class);
     return response == null ? objectMapper.createObjectNode() : response;
   }
 
