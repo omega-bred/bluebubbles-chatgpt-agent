@@ -230,7 +230,7 @@ dependencies {
     testImplementation 'org.mockito:mockito-core'
     testImplementation 'org.mockito:mockito-junit-jupiter'
     testImplementation 'org.springframework.security:spring-security-test'
-    testImplementation 'com.h2database:h2:2.5.252'
+    testImplementation 'com.h2database:h2:2.6.260'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     // generated java client
