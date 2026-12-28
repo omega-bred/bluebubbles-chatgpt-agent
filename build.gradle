@@ -210,7 +210,7 @@ dependencies {
 
     implementation 'com.auth0:java-jwt:4.6.2'
     implementation 'com.stripe:stripe-java:34.1.0'
-    implementation 'com.apple.itunes.storekit:app-store-server-library:5.2.0'
+    implementation 'com.apple.itunes.storekit:app-store-server-library:6.0.0'
 
     // MCP
     implementation 'io.modelcontextprotocol.sdk:mcp-core:2.2.0'
