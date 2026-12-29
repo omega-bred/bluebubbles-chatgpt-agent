@@ -12,6 +12,7 @@ import io.breland.bbagent.server.agent.account.AgentAccountResolver;
 import io.breland.bbagent.server.agent.persistence.account.AgentAccountEntity;
 import io.breland.bbagent.server.agent.persistence.account.AgentAccountRepository;
 import java.time.Instant;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.PageRequest;
@@ -76,38 +77,23 @@ public class AccountModerationService {
     String target = request.getTarget().trim();
     String targetType =
         request.getTargetType() == null ? "account_id" : request.getTargetType().getValue();
-    return switch (targetType) {
-      case "account_id" ->
-          accountRepository
-              .findById(target)
-              .orElseThrow(
-                  () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
-      case "website_subject" ->
-          accountRepository
-              .findByWebsiteSubject(target)
-              .orElseThrow(
-                  () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
-      case "website_email" ->
-          accountRepository
-              .findByWebsiteEmailIgnoreCase(target)
-              .orElseThrow(
-                  () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
-      case AgentAccountIdentifiers.IMESSAGE_EMAIL,
-          AgentAccountIdentifiers.IMESSAGE_PHONE,
-          AgentAccountIdentifiers.LXMF_ADDRESS ->
-          resolveTransportIdentity(targetType, target, createIdentity);
-      default ->
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported target type");
-    };
-  }
-
-  private AgentAccountEntity resolveTransportIdentity(
-      String targetType, String target, boolean createIdentity) {
-    return (createIdentity
-            ? accountResolver.resolveOrCreateByIdentityType(targetType, target)
-            : accountResolver.resolveByIdentityType(targetType, target))
-        .map(AgentAccountResolver.ResolvedAccount::account)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
+    Optional<AgentAccountEntity> account =
+        switch (targetType) {
+          case "account_id" -> accountRepository.findById(target);
+          case "website_subject" -> accountRepository.findByWebsiteSubject(target);
+          case "website_email" -> accountRepository.findByWebsiteEmailIgnoreCase(target);
+          case AgentAccountIdentifiers.IMESSAGE_EMAIL,
+              AgentAccountIdentifiers.IMESSAGE_PHONE,
+              AgentAccountIdentifiers.LXMF_ADDRESS ->
+              (createIdentity
+                      ? accountResolver.resolveOrCreateByIdentityType(targetType, target)
+                      : accountResolver.resolveByIdentityType(targetType, target))
+                  .map(AgentAccountResolver.ResolvedAccount::account);
+          default ->
+              throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported target type");
+        };
+    return account.orElseThrow(
+        () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
   }
 
   private AdminBlockedAccountItem toItem(AgentAccountEntity account) {
