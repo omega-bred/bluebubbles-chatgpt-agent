@@ -47,6 +47,21 @@ public class ConversationMemoryStore {
   private static final Duration EXTRACTION_LEASE = Duration.ofMinutes(5);
   private static final Duration CATCHUP_LEASE = Duration.ofMinutes(5);
   private static final int MAX_JOURNAL_PAGE_SIZE = 500;
+  private static final String JOURNAL_MESSAGE_SELECT =
+      """
+      select message_guid, conversation_id, sender_account_id, message_text, source_timestamp,
+             from_agent, system_message, content_hash
+        from agent_conversation_messages
+      """;
+  private static final String JOURNAL_PAGE_PREFIX =
+      JOURNAL_MESSAGE_SELECT
+          + " where conversation_id = ? and source_timestamp >= ? and source_timestamp < ?\n";
+  private static final String JOURNAL_PAGE_SUFFIX =
+      """
+         and removed = false
+       order by source_timestamp desc, message_guid desc
+       limit ?
+      """;
   private static final RowMapper<ConversationRecord> CONVERSATION_ROW_MAPPER =
       (resultSet, rowNumber) ->
           new ConversationRecord(
@@ -367,14 +382,12 @@ public class ConversationMemoryStore {
   public List<JournalMessage> findMessages(
       String conversationId, Instant fromInclusive, Instant toInclusive) {
     return jdbcTemplate.query(
-        """
-        select message_guid, conversation_id, sender_account_id, message_text, source_timestamp,
-               from_agent, system_message, content_hash
-          from agent_conversation_messages
-         where conversation_id = ? and source_timestamp >= ? and source_timestamp <= ?
-           and removed = false
-         order by source_timestamp, message_guid
-        """,
+        JOURNAL_MESSAGE_SELECT
+            + """
+               where conversation_id = ? and source_timestamp >= ? and source_timestamp <= ?
+                 and removed = false
+               order by source_timestamp, message_guid
+              """,
         JOURNAL_MESSAGE_ROW_MAPPER,
         conversationId,
         fromInclusive,
@@ -411,15 +424,7 @@ public class ConversationMemoryStore {
 
     if (beforeTimestamp == null) {
       return jdbcTemplate.query(
-          """
-          select message_guid, conversation_id, sender_account_id, message_text, source_timestamp,
-                 from_agent, system_message, content_hash
-            from agent_conversation_messages
-           where conversation_id = ? and source_timestamp >= ? and source_timestamp < ?
-             and removed = false
-           order by source_timestamp desc, message_guid desc
-           limit ?
-          """,
+          JOURNAL_PAGE_PREFIX + JOURNAL_PAGE_SUFFIX,
           remaining,
           JOURNAL_MESSAGE_ROW_MAPPER,
           conversationId,
@@ -428,16 +433,9 @@ public class ConversationMemoryStore {
           limit);
     }
     return jdbcTemplate.query(
-        """
-        select message_guid, conversation_id, sender_account_id, message_text, source_timestamp,
-               from_agent, system_message, content_hash
-          from agent_conversation_messages
-         where conversation_id = ? and source_timestamp >= ? and source_timestamp < ?
-           and (source_timestamp < ? or (source_timestamp = ? and message_guid < ?))
-           and removed = false
-         order by source_timestamp desc, message_guid desc
-         limit ?
-        """,
+        JOURNAL_PAGE_PREFIX
+            + "   and (source_timestamp < ? or (source_timestamp = ? and message_guid < ?))\n"
+            + JOURNAL_PAGE_SUFFIX,
         remaining,
         JOURNAL_MESSAGE_ROW_MAPPER,
         conversationId,
