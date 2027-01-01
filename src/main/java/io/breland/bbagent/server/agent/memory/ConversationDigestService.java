@@ -43,6 +43,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class ConversationDigestService {
   private static final Duration MAX_CATCHUP_RANGE = Duration.ofDays(31);
+  private static final String INVALID_CATCHUP_RANGE =
+      "catch-up range must be ordered and not in the future";
   private static final int DIGEST_CLAIM_LIMIT = 20;
 
   private final ConversationMemoryStore store;
@@ -111,14 +113,8 @@ public class ConversationDigestService {
     if (StringUtils.isBlank(accountId) || requestedFrom == null || requestedTo == null) {
       throw new IllegalArgumentException("account and catch-up range are required");
     }
-    Instant now = clock.instant();
-    if (requestedTo.isAfter(now) || !requestedFrom.isBefore(requestedTo)) {
-      throw new IllegalArgumentException("catch-up range must be ordered and not in the future");
-    }
-    Instant from = requestedFrom;
-    if (Duration.between(from, requestedTo).compareTo(MAX_CATCHUP_RANGE) > 0) {
-      from = requestedTo.minus(MAX_CATCHUP_RANGE);
-    }
+    validateCatchupRange(requestedFrom, requestedTo, clock.instant());
+    Instant from = clampCatchupStart(requestedFrom, requestedTo);
 
     List<AuthorizedGroup> authorizedGroups =
         store.findAuthorizedGroups(accountId, from, requestedTo);
@@ -157,10 +153,7 @@ public class ConversationDigestService {
         || requestedTo == null) {
       throw new IllegalArgumentException("account, current chat, and catch-up range are required");
     }
-    Instant now = clock.instant();
-    if (requestedTo.isAfter(now) || !requestedFrom.isBefore(requestedTo)) {
-      throw new IllegalArgumentException("catch-up range must be ordered and not in the future");
-    }
+    validateCatchupRange(requestedFrom, requestedTo, clock.instant());
     AuthorizedGroup group =
         store
             .findCurrentlyAuthorizedGroup(accountId, transport, chatGuid, requestedTo)
@@ -267,27 +260,32 @@ public class ConversationDigestService {
       throw new IllegalArgumentException("conversation is required");
     }
     Instant now = clock.instant();
-    if (StringUtils.isBlank(accountId)
-        || requestedFrom == null
-        || requestedTo == null
-        || requestedTo.isAfter(now)
-        || !requestedFrom.isBefore(requestedTo)) {
-      throw new IllegalArgumentException("catch-up range must be ordered and not in the future");
+    if (StringUtils.isBlank(accountId) || requestedFrom == null || requestedTo == null) {
+      throw new IllegalArgumentException(INVALID_CATCHUP_RANGE);
     }
-    Instant from = requestedFrom;
-    if (Duration.between(from, requestedTo).compareTo(MAX_CATCHUP_RANGE) > 0) {
-      from = requestedTo.minus(MAX_CATCHUP_RANGE);
-    }
-    final Instant authorizedFrom = from;
+    validateCatchupRange(requestedFrom, requestedTo, now);
+    Instant from = clampCatchupStart(requestedFrom, requestedTo);
     Optional<AuthorizedGroup> group =
-        store.findAuthorizedGroups(accountId, authorizedFrom, requestedTo).stream()
+        store.findAuthorizedGroups(accountId, from, requestedTo).stream()
             .filter(candidate -> conversationId.equals(candidate.conversationId()))
             .findFirst();
     if (group.isEmpty()) {
       return new CatchupResult(List.of(), List.of());
     }
     return new CatchupResult(
-        List.of(buildCatchupGroup(accountId, group.get(), authorizedFrom, requestedTo)), List.of());
+        List.of(buildCatchupGroup(accountId, group.get(), from, requestedTo)), List.of());
+  }
+
+  private static void validateCatchupRange(Instant from, Instant to, Instant now) {
+    if (to.isAfter(now) || !from.isBefore(to)) {
+      throw new IllegalArgumentException(INVALID_CATCHUP_RANGE);
+    }
+  }
+
+  private static Instant clampCatchupStart(Instant from, Instant to) {
+    return Duration.between(from, to).compareTo(MAX_CATCHUP_RANGE) > 0
+        ? to.minus(MAX_CATCHUP_RANGE)
+        : from;
   }
 
   public Instant currentTime() {
