@@ -1,5 +1,7 @@
 package io.breland.bbagent.server.agent.transport.bb;
 
+import static java.util.stream.Collectors.joining;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import io.breland.bbagent.server.agent.IncomingMessage;
 import java.util.ArrayList;
@@ -66,9 +68,10 @@ public final class BlueBubblesPollSupport {
             && StringUtils.firstNonBlank(trigger.associatedMessageGuid(), trigger.replyToGuid())
                 != null;
     String title = textValue(poll, "title");
-    String responses = pollResponsesSummary(poll);
+    List<PollOption> options = parseOptions(poll);
+    String responses = pollResponsesSummary(poll, options);
     text.append("Poll update: ")
-        .append(userVisiblePollNotification(poll, title, responses))
+        .append(userVisiblePollNotification(poll, options, title, responses))
         .append('\n');
     text.append(
         associatedUpdate
@@ -79,9 +82,9 @@ public final class BlueBubblesPollSupport {
       text.append(" [title=").append(title).append("]");
     }
     text.append(". ");
-    String options = pollOptionsSummary(poll);
-    if (options != null) {
-      text.append("Current options: ").append(options).append(". ");
+    String optionsSummary = pollOptionsSummary(options);
+    if (optionsSummary != null) {
+      text.append("Current options: ").append(optionsSummary).append(". ");
     }
     if (responses != null) {
       text.append("Current votes: ").append(responses).append(". ");
@@ -126,14 +129,14 @@ public final class BlueBubblesPollSupport {
     String title = textValue(poll, "title");
     text.append("Title: ").append(title == null ? "(untitled)" : title).append('\n');
 
-    JsonNode options = poll == null ? null : poll.get("options");
+    List<PollOption> options = parseOptions(poll);
     Map<String, List<String>> votersByOptionId = votersByOptionIdentifier(poll);
-    if (options != null && options.isArray() && !options.isEmpty()) {
+    if (!options.isEmpty()) {
       text.append("Options and votes:\n");
       int index = 1;
-      for (JsonNode option : options) {
-        String id = textValue(option, "optionIdentifier");
-        String label = textValue(option, "text");
+      for (PollOption option : options) {
+        String id = option.id();
+        String label = option.text();
         if (label == null) {
           label = id == null ? "(unlabeled option)" : "(unlabeled option " + id + ")";
         }
@@ -156,17 +159,17 @@ public final class BlueBubblesPollSupport {
       text.append("Options and votes: unavailable\n");
     }
 
-    String responses = pollResponsesSummary(poll);
+    String responses = pollResponsesSummary(poll, options);
     text.append("Responses: ").append(responses == null ? "none" : responses).append('\n');
     text.append("Raw poll JSON: ").append(poll == null ? "null" : poll.toString());
     return text.toString();
   }
 
-  private static String pollOptionsSummary(JsonNode poll) {
+  private static String pollOptionsSummary(List<PollOption> options) {
     StringJoiner joiner = new StringJoiner("; ");
-    for (JsonNode option : arrayValues(poll, "options")) {
-      String id = textValue(option, "optionIdentifier");
-      String label = Objects.toString(textValue(option, "text"), id);
+    for (PollOption option : options) {
+      String id = option.id();
+      String label = option.label();
       if (label != null) {
         joiner.add(id == null ? label : label + " (" + id + ")");
       }
@@ -175,8 +178,13 @@ public final class BlueBubblesPollSupport {
     return value.isBlank() ? null : value;
   }
 
-  private static String pollResponsesSummary(JsonNode poll) {
-    Map<String, String> optionTexts = optionTextsByIdentifier(poll);
+  private static String pollResponsesSummary(JsonNode poll, List<PollOption> options) {
+    Map<String, String> optionTexts = new LinkedHashMap<>();
+    for (PollOption option : options) {
+      if (option.id() != null && option.text() != null) {
+        optionTexts.put(option.id(), option.text());
+      }
+    }
     StringJoiner joiner = new StringJoiner("; ");
     for (JsonNode response : arrayValues(poll, "responses")) {
       String handle = textValue(response, "handle");
@@ -194,35 +202,35 @@ public final class BlueBubblesPollSupport {
     return value.isBlank() ? null : value;
   }
 
-  private static String userVisiblePollNotification(JsonNode poll, String title, String responses) {
+  private static String userVisiblePollNotification(
+      JsonNode poll, List<PollOption> options, String title, String responses) {
     String subject = title == null ? "Poll update" : "Poll \"" + title + "\" update";
     StringBuilder summary = new StringBuilder(subject);
-    if (responses != null) {
-      summary.append(": ").append(responses);
-    } else {
-      summary.append(": no votes recorded");
-    }
-    String tally = pollTallySummary(poll);
+    summary.append(": ").append(responses == null ? "no votes recorded" : responses);
+    String tally = pollTallySummary(poll, options);
     if (tally != null) {
       summary.append(". Tally: ").append(tally);
     }
-    String options = pollOptionLabelsSummary(poll);
-    if (responses == null && options != null) {
-      summary.append(". Options: ").append(options);
+    if (responses == null) {
+      String labels =
+          options.stream().map(PollOption::text).filter(Objects::nonNull).collect(joining(", "));
+      if (!labels.isBlank()) {
+        summary.append(". Options: ").append(labels);
+      }
     }
     summary.append('.');
     return summary.toString();
   }
 
-  private static String pollTallySummary(JsonNode poll) {
+  private static String pollTallySummary(JsonNode poll, List<PollOption> options) {
     Map<String, Integer> countsByOptionId = new LinkedHashMap<>();
     for (JsonNode response : arrayValues(poll, "responses")) {
       forEachResponseOptionId(response, id -> countsByOptionId.merge(id, 1, Integer::sum));
     }
     StringJoiner joiner = new StringJoiner(", ");
-    for (JsonNode option : arrayValues(poll, "options")) {
-      String id = textValue(option, "optionIdentifier");
-      String label = Objects.toString(textValue(option, "text"), id);
+    for (PollOption option : options) {
+      String id = option.id();
+      String label = option.label();
       if (label == null) {
         continue;
       }
@@ -233,28 +241,12 @@ public final class BlueBubblesPollSupport {
     return value.isBlank() ? null : value;
   }
 
-  private static String pollOptionLabelsSummary(JsonNode poll) {
-    StringJoiner joiner = new StringJoiner(", ");
+  private static List<PollOption> parseOptions(JsonNode poll) {
+    List<PollOption> options = new ArrayList<>();
     for (JsonNode option : arrayValues(poll, "options")) {
-      String label = textValue(option, "text");
-      if (label != null) {
-        joiner.add(label);
-      }
+      options.add(new PollOption(textValue(option, "optionIdentifier"), textValue(option, "text")));
     }
-    String value = joiner.toString();
-    return value.isBlank() ? null : value;
-  }
-
-  private static Map<String, String> optionTextsByIdentifier(JsonNode poll) {
-    Map<String, String> optionTexts = new LinkedHashMap<>();
-    for (JsonNode option : arrayValues(poll, "options")) {
-      String id = textValue(option, "optionIdentifier");
-      String text = textValue(option, "text");
-      if (id != null && text != null) {
-        optionTexts.put(id, text);
-      }
-    }
-    return optionTexts;
+    return options;
   }
 
   private static Map<String, List<String>> votersByOptionIdentifier(JsonNode poll) {
@@ -287,5 +279,11 @@ public final class BlueBubblesPollSupport {
 
   private static String textValue(JsonNode node, String field) {
     return node == null ? null : StringUtils.defaultIfBlank(node.path(field).asText(null), null);
+  }
+
+  private record PollOption(String id, String text) {
+    String label() {
+      return Objects.toString(text, id);
+    }
   }
 }
